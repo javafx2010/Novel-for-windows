@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Novel (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "Novel (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
