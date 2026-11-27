@@ -33,6 +33,14 @@ namespace Novel
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MainViewModel.CurrentViewKey)) NavigateToView(ViewModel.CurrentViewKey);
+            if (e.PropertyName == nameof(MainViewModel.TtsActive)) UpdateTtsPlayButton();
+        }
+
+        private void UpdateTtsPlayButton()
+        {
+            TtsPlayBtn.Foreground = ViewModel.TtsActive
+                ? (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["WenshuAccentBrush"]
+                : (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["WenshuInkSecondaryBrush"];
         }
 
         private void NavigateToView(string key)
@@ -92,6 +100,22 @@ namespace Novel
 
         private void OnExport(object sender, RoutedEventArgs e) =>
             ViewModel.ExportCommand.Execute(null);
+
+        // ———— 朗读（edge-tts · 晓伊） ————
+
+        private void OnTtsPlay(object sender, RoutedEventArgs e) => Editor?.TtsPlay();
+        private void OnTtsPause(object sender, RoutedEventArgs e) => Editor?.TtsPauseOrResume();
+        private void OnTtsStop(object sender, RoutedEventArgs e) => Editor?.TtsStop();
+
+        private void OnTtsRateChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (TtsRateSelect is null) return; // InitializeComponent 期间的初始选中不处理
+            if ((TtsRateSelect.SelectedItem as ComboBoxItem)?.Tag is string tag
+                && double.TryParse(tag, System.Globalization.CultureInfo.InvariantCulture, out var rate))
+            {
+                Services.TtsService.Instance.Rate = rate;
+            }
+        }
 
         // ———— 专注 / 夜间 ————
 

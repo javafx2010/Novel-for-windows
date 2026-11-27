@@ -128,6 +128,41 @@
                 <Button Click="OnItalic" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="斜体" Content="I" FontStyle="Italic" />
                 <Button Click="OnUnderline" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="下划线" Content="U" />
                 <Border Width="1" Height="22" Margin="8,0" Background="{ThemeResource WenshuStrokeBrush}" />
+
+                <!-- 朗读（edge-tts · 晓伊） -->
+                <Button
+                    x:Name="TtsPlayBtn"
+                    Click="OnTtsPlay"
+                    Style="{StaticResource WenshuToolbarQuiet}"
+                    ToolTipService.ToolTip="朗读：划选文字时朗读选区，否则朗读本章全文">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="14" Glyph="&#xE767;" />
+                        <TextBlock Text="朗读" />
+                    </StackPanel>
+                </Button>
+                <Button Click="OnTtsPause" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="暂停 / 继续朗读">
+                    <FontIcon FontSize="14" Glyph="&#xE769;" />
+                </Button>
+                <Button Click="OnTtsStop" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="停止朗读">
+                    <FontIcon FontSize="14" Glyph="&#xE74A;" />
+                </Button>
+                <ComboBox
+                    x:Name="TtsRateSelect"
+                    Width="76"
+                    Height="30"
+                    Margin="4,0"
+                    FontSize="12.5"
+                    SelectionChanged="OnTtsRateChanged"
+                    SelectedIndex="2"
+                    ToolTipService.ToolTip="朗读语速">
+                    <ComboBoxItem Content="0.5x" Tag="0.5" />
+                    <ComboBoxItem Content="0.75x" Tag="0.75" />
+                    <ComboBoxItem Content="1x" Tag="1" />
+                    <ComboBoxItem Content="1.25x" Tag="1.25" />
+                    <ComboBoxItem Content="1.5x" Tag="1.5" />
+                    <ComboBoxItem Content="2x" Tag="2" />
+                </ComboBox>
+                <Border Width="1" Height="22" Margin="8,0" Background="{ThemeResource WenshuStrokeBrush}" />
                 <Button x:Name="FocusBtn" Click="OnToggleFocus" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="专注模式">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontSize="14" Glyph="&#xE740;" />
@@ -627,6 +662,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -642,6 +678,11 @@
                     VerticalAlignment="Center"
                     Foreground="{ThemeResource WenshuInkSecondaryBrush}"
                     Text="{x:Bind ViewModel.SaveStatus, Mode=OneWay}" />
+                <TextBlock
+                    FontSize="11.5"
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource WenshuAccentBrush}"
+                    Text="{x:Bind ViewModel.TtsStatus, Mode=OneWay}" />
             </StackPanel>
             <Button
                 Grid.Column="4"

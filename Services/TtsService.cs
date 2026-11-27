@@ -1,0 +1,342 @@
+using System.Diagnostics;
+using System.Text;
+using Windows.Media.Core;
+using Windows.Media.Playback;
+
+namespace Novel.Services
+{
+    /// <summary>一个朗读片段：文本及其在章节纯文本中的偏移（用于高亮）。</summary>
+    public sealed class TtsSegment
+    {
+        public string Text { get; init; } = "";
+        public int Start { get; init; }
+        public int End { get; init; }
+    }
+
+    /// <summary>
+    /// 朗读服务：调用 edge-tts 命令行（音色 zh-CN-XiaoyiNeural「晓伊」）逐句合成
+    /// MP3，用 MediaPlayer 顺序播放；合成与播放流水线化（预合成下一句）。
+    /// </summary>
+    public sealed class TtsService
+    {
+        public static TtsService Instance { get; } = new();
+
+        /// <summary>进度回调（UI 线程外触发，订阅方自行调度）：当前句索引、总句数、是否暂停。</summary>
+        public event Action<int, int, bool>? ProgressChanged;
+
+        /// <summary>开始朗读某句（用于编辑器高亮），参数为片段；UI 线程外触发。</summary>
+        public event Action<TtsSegment>? SegmentStarted;
+
+        /// <summary>朗读结束或失败停止（reason 为提示文本，空表示正常结束）。</summary>
+        public event Action<string>? Stopped;
+
+        /// <summary>语速倍率（0.5 – 2），自下一句生效。</summary>
+        public double Rate { get; set; } = 1.0;
+
+        private const string Voice = "zh-CN-XiaoyiNeural";
+        private static readonly string WorkDir = Path.Combine(Path.GetTempPath(), "MoJiangTTS");
+
+        private MediaPlayer? _player;
+        private readonly List<TtsSegment> _segments = new();
+        private readonly Dictionary<int, string> _readyFiles = new();
+        private int _index;
+        private int _total;
+        private bool _active;
+        private bool _paused;
+        private CancellationTokenSource? _cts;
+        private (string Exe, string[] Prefix)? _command;
+
+        public bool IsActive => _active;
+        public bool IsPaused => _paused;
+        public int CurrentIndex => _index;
+        public int Total => _total;
+
+        /// <summary>把纯文本切分为朗读片段（按句末标点 / 换行；超长句再按逗号切），限制在 [start,end) 范围内。</summary>
+        public static List<TtsSegment> MakeSegments(string text, int start, int end)
+        {
+            var segments = new List<TtsSegment>();
+            start = Math.Clamp(start, 0, text.Length);
+            end = Math.Clamp(end, start, text.Length);
+            if (end <= start) return segments;
+
+            var sentenceEnders = new[] { '。', '！', '？', '!', '?', '；', ';', '\n', '\r' };
+            var softBreakers = new[] { '，', ',', '、' };
+            const int hardLimit = 200;
+
+            var buf = new StringBuilder();
+            var bufStart = -1;
+            for (var i = start; i < end; i++)
+            {
+                var ch = text[i];
+                if (buf.Length == 0)
+                {
+                    if (char.IsWhiteSpace(ch)) continue;
+                    bufStart = i;
+                }
+                buf.Append(ch);
+
+                var isEnder = sentenceEnders.Contains(ch);
+                var isSoft = softBreakers.Contains(ch);
+                if (isEnder || isSoft && buf.Length >= hardLimit || i == end - 1)
+                {
+                    var segText = buf.ToString().Trim();
+                    if (segText.Length > 0)
+                    {
+                        segments.Add(new TtsSegment
+                        {
+                            Text = segText,
+                            Start = bufStart,
+                            End = i + 1,
+                        });
+                    }
+                    buf.Clear();
+                }
+            }
+            return segments;
+        }
+
+        /// <summary>开始朗读一组片段。</summary>
+        public async void Play(IReadOnlyList<TtsSegment> segments)
+        {
+            Stop("");
+            if (segments.Count == 0)
+            {
+                Stopped?.Invoke("本章没有可朗读的内容");
+                return;
+            }
+
+            _command ??= await DetectCommandAsync();
+            if (_command is null)
+            {
+                Stopped?.Invoke("未找到 edge-tts，请在命令行执行：py -m pip install edge-tts");
+                return;
+            }
+
+            _segments.Clear();
+            _segments.AddRange(segments);
+            _total = segments.Count;
+            _index = 0;
+            _readyFiles.Clear();
+            _active = true;
+            _paused = false;
+            _cts = new CancellationTokenSource();
+
+            EnsurePlayer();
+            Directory.CreateDirectory(WorkDir);
+            ProgressChanged?.Invoke(_index, _total, _paused);
+
+            try
+            {
+                var ok = await SynthSegmentAsync(0, _cts.Token);
+                if (!_active) return;
+                if (!ok)
+                {
+                    Stop("语音合成失败，请检查网络连接");
+                    return;
+                }
+                StartSegment();
+                _ = SynthSegmentAsync(1, _cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                // 用户停止
+            }
+        }
+
+        /// <summary>暂停 / 继续播放。</summary>
+        public void PauseOrResume()
+        {
+            if (!_active || _player is null) return;
+            _paused = !_paused;
+            if (_paused) _player.Pause(); else _player.Play();
+            ProgressChanged?.Invoke(_index, _total, _paused);
+        }
+
+        /// <summary>停止朗读；reason 非空时通过 Stopped 事件给出提示。</summary>
+        public void Stop(string reason = "")
+        {
+            var wasActive = _active;
+            _active = false;
+            _paused = false;
+            _cts?.Cancel();
+            _cts?.Dispose();
+            _cts = null;
+            if (_player is not null)
+            {
+                _player.Pause();
+                _player.Source = null;
+            }
+            if (wasActive || reason.Length > 0)
+            {
+                Stopped?.Invoke(reason);
+            }
+        }
+
+        // ———————————————————— 内部 ————————————————————
+
+        private void EnsurePlayer()
+        {
+            if (_player is not null) return;
+            _player = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.Speech };
+            _player.MediaEnded += OnMediaEnded;
+            _player.MediaFailed += OnMediaFailed;
+        }
+
+        private void StartSegment()
+        {
+            var segment = _segments[_index];
+            if (!_readyFiles.TryGetValue(_index, out var file))
+            {
+                Stop("语音文件缺失");
+                return;
+            }
+            _player!.Source = MediaSource.CreateFromUri(new Uri(file));
+            _player.Play();
+            SegmentStarted?.Invoke(segment);
+            ProgressChanged?.Invoke(_index, _total, _paused);
+        }
+
+        private void OnMediaEnded(MediaPlayer sender, object args)
+        {
+            if (!_active) return;
+            _index++;
+            if (_index >= _total)
+            {
+                Stop("朗读完毕");
+                return;
+            }
+            ProgressChanged?.Invoke(_index, _total, _paused);
+
+            var index = _index;
+            Task.Run(async () =>
+            {
+                try
+                {
+                    if (!_readyFiles.ContainsKey(index))
+                    {
+                        var ok = await SynthSegmentAsync(index, _cts!.Token);
+                        if (!_active) return;
+                        if (!ok)
+                        {
+                            Stop("语音合成失败，请检查网络连接");
+                            return;
+                        }
+                    }
+                    StartSegment();
+                    _ = SynthSegmentAsync(index + 1, _cts!.Token);
+                }
+                catch (OperationCanceledException) { }
+            });
+        }
+
+        private void OnMediaFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
+        {
+            if (_active) Stop("音频播放失败：" + args.ErrorMessage);
+        }
+
+        /// <summary>调用 edge-tts 合成第 index 句到临时 MP3。</summary>
+        private async Task<bool> SynthSegmentAsync(int index, CancellationToken ct)
+        {
+            if (index >= _total || _readyFiles.ContainsKey(index)) return true;
+            var (exe, prefix) = _command!.Value;
+            var rateArg = Rate switch
+            {
+                <= 0.6 => "-50%",
+                <= 0.85 => "-25%",
+                <= 1.1 => "+0%",
+                <= 1.35 => "+25%",
+                <= 1.75 => "+50%",
+                _ => "+100%",
+            };
+
+            var textFile = Path.Combine(WorkDir, $"txt_{Guid.NewGuid():N}.txt");
+            var audioFile = Path.Combine(WorkDir, $"seg_{Guid.NewGuid():N}.mp3");
+            try
+            {
+                Directory.CreateDirectory(WorkDir);
+                await File.WriteAllTextAsync(textFile, _segments[index].Text, new UTF8Encoding(true), ct);
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = exe,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardError = true,
+                    RedirectStandardOutput = true,
+                };
+                foreach (var a in prefix) psi.ArgumentList.Add(a);
+                psi.ArgumentList.Add("--voice");
+                psi.ArgumentList.Add(Voice);
+                psi.ArgumentList.Add($"--rate={rateArg}");
+                psi.ArgumentList.Add("--file");
+                psi.ArgumentList.Add(textFile);
+                psi.ArgumentList.Add("--write-media");
+                psi.ArgumentList.Add(audioFile);
+
+                using var process = Process.Start(psi);
+                if (process is null) return false;
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(60));
+                await process.WaitForExitAsync(timeout.Token);
+
+                if (process.ExitCode == 0 && File.Exists(audioFile) && new FileInfo(audioFile).Length > 100)
+                {
+                    _readyFiles[index] = audioFile;
+                    return true;
+                }
+                return false;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                try { File.Delete(textFile); } catch { }
+            }
+        }
+
+        /// <summary>探测可用的 edge-tts 调用方式（edge-tts.exe 或 py/python -m edge_tts）。</summary>
+        private static async Task<(string Exe, string[] Prefix)?> DetectCommandAsync()
+        {
+            var candidates = new (string Exe, string[] Prefix)[]
+            {
+                ("edge-tts", Array.Empty<string>()),
+                ("py", new[] { "-m", "edge_tts" }),
+                ("python", new[] { "-m", "edge_tts" }),
+            };
+            foreach (var candidate in candidates)
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = candidate.Exe,
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                    };
+                    foreach (var a in candidate.Prefix) psi.ArgumentList.Add(a);
+                    psi.ArgumentList.Add("--version");
+
+                    using var process = Process.Start(psi);
+                    if (process is null) continue;
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource();
+                    timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                    await process.WaitForExitAsync(timeout.Token);
+                    if (process.ExitCode == 0) return candidate;
+                }
+                catch
+                {
+                    // 候选不可用，尝试下一个
+                }
+            }
+            return null;
+        }
+    }
+}

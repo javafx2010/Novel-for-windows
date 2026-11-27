@@ -32,22 +32,6 @@ namespace Novel.Views
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         }
 
-        protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
-        {
-            ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
-            if (Instance == this) Instance = null;
-            base.OnNavigatedFrom(e);
-        }
-
-        protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
-        {
-            if (Instance != this) Instance = this;
-            ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
-            ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-            LoadCurrentChapter();
-            base.OnNavigatedTo(e);
-        }
-
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MainViewModel.CurrentChapter)) LoadCurrentChapter();
@@ -181,6 +165,56 @@ namespace Novel.Views
                 if (value is SolidColorBrush brush) return brush.Color;
             }
             return fallback;
+        }
+
+        // ———— 朗读（edge-tts · 晓伊） ————
+
+        /// <summary>划选文字时朗读选区，否则朗读本章全文；按句合成与高亮。</summary>
+        public void TtsPlay()
+        {
+            Editor.Document.GetText(TextGetOptions.None, out var full);
+
+            var start = 0;
+            var end = full.Length;
+            var selection = Editor.Document.Selection;
+            if (selection is not null && selection.StartPosition != selection.EndPosition)
+            {
+                start = Math.Clamp(Math.Min(selection.StartPosition, selection.EndPosition), 0, full.Length);
+                end = Math.Clamp(Math.Max(selection.StartPosition, selection.EndPosition), 0, full.Length);
+            }
+
+            var segments = Services.TtsService.MakeSegments(full, start, end);
+            Services.TtsService.Instance.Play(segments);
+        }
+
+        public void TtsPauseOrResume() => Services.TtsService.Instance.PauseOrResume();
+        public void TtsStop() => Services.TtsService.Instance.Stop();
+
+        /// <summary>朗读推进到某句时在编辑器中高亮该句并滚动到可见。</summary>
+        private void OnTtsSegmentRequested(Services.TtsSegment segment)
+        {
+            Editor.Document.Selection?.SetRange(segment.Start, segment.End);
+            Editor.Document.Selection?.ScrollIntoView(Microsoft.UI.Text.PointOptions.None);
+        }
+
+        protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+        {
+            if (Instance != this) Instance = this;
+            ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            ViewModel.TtsSegmentRequested -= OnTtsSegmentRequested;
+            ViewModel.TtsSegmentRequested += OnTtsSegmentRequested;
+            LoadCurrentChapter();
+            base.OnNavigatedTo(e);
+        }
+
+        protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+        {
+            ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            ViewModel.TtsSegmentRequested -= OnTtsSegmentRequested;
+            Services.TtsService.Instance.Stop();
+            if (Instance == this) Instance = null;
+            base.OnNavigatedFrom(e);
         }
     }
 }

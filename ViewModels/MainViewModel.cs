@@ -56,6 +56,9 @@ namespace Novel.ViewModels
         [ObservableProperty] private string _treeFilterText = "";
         [ObservableProperty] private string _searchInput = "";
         [ObservableProperty] private string _saveStatus = "就绪";
+        [ObservableProperty] private string _ttsStatus = "朗读就绪";
+        [ObservableProperty] private bool _ttsActive;
+        [ObservableProperty] private bool _ttsPaused;
         [ObservableProperty] private int _activeRelationIndex = -1;
         [ObservableProperty] private string _bookTitle = "";
 
@@ -85,6 +88,48 @@ namespace Novel.ViewModels
                 if (chapter is not null) CurrentChapter = chapter;
             }
             CurrentViewKey = prefs.LastViewKey;
+
+            // 朗读状态回传（事件来自后台线程，切回 UI 线程更新）
+            Services.TtsService.Instance.ProgressChanged += OnTtsProgress;
+            Services.TtsService.Instance.SegmentStarted += OnTtsSegmentStarted;
+            Services.TtsService.Instance.Stopped += OnTtsStopped;
+        }
+
+        private void OnTtsProgress(int index, int total, bool paused)
+        {
+            RunOnUi(() =>
+            {
+                TtsActive = Services.TtsService.Instance.IsActive;
+                TtsPaused = paused;
+                TtsStatus = paused
+                    ? $"朗读已暂停 {index + 1}/{total} 句"
+                    : $"朗读中 {index + 1}/{total} 句 · {Services.TtsService.Instance.Rate:0.##}x";
+            });
+        }
+
+        private void OnTtsSegmentStarted(Services.TtsSegment segment)
+        {
+            RunOnUi(() => TtsSegmentRequested?.Invoke(segment));
+        }
+
+        private void OnTtsStopped(string reason)
+        {
+            RunOnUi(() =>
+            {
+                TtsActive = false;
+                TtsPaused = false;
+                TtsStatus = reason.Length > 0 ? reason : "朗读就绪";
+            });
+        }
+
+        /// <summary>编辑器订阅：朗读推进到某句时高亮对应文本。</summary>
+        public event Action<Services.TtsSegment>? TtsSegmentRequested;
+
+        private static void RunOnUi(Action action)
+        {
+            var dispatcher = App.DispatcherQueue;
+            if (dispatcher is null) { action(); return; }
+            dispatcher.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () => action());
         }
 
         /// <summary>把当前工作现场（项目路径 / 章节 / 页签）写入偏好库。</summary>
