@@ -1,9 +1,11 @@
+﻿using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Novel.Models;
 using Novel.ViewModels;
+using Windows.UI;
 
 namespace Novel.Views
 {
@@ -25,13 +27,22 @@ namespace Novel.Views
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             BuildGraph();
-            ViewModel.Relationships.CollectionChanged += (_, _) => BuildGraph();
+            ViewModel.Relationships.CollectionChanged += OnGraphDataChanged;
+            ViewModel.Characters.CollectionChanged += OnGraphDataChanged;
+            ActualThemeChanged += OnActualThemeChanged;
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
-            // 页面随导航重建，事件随旧实例一起释放，无需额外清理。
+            ViewModel.Relationships.CollectionChanged -= OnGraphDataChanged;
+            ViewModel.Characters.CollectionChanged -= OnGraphDataChanged;
+            ActualThemeChanged -= OnActualThemeChanged;
         }
+
+        private void OnGraphDataChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) =>
+            BuildGraph();
+
+        private void OnActualThemeChanged(FrameworkElement sender, object args) => BuildGraph();
 
         private void OnRefreshGraphClick(object sender, RoutedEventArgs e) => BuildGraph();
 
@@ -43,42 +54,62 @@ namespace Novel.Views
 
         // —— 关系图绘制 ——
 
-        private static Brush TypeBrush(string type) => type switch
+        private static Color ThemeColor(string key, Color fallback)
         {
-            "亲属" => new SolidColorBrush(Microsoft.UI.Colors.ForestGreen),
-            "爱情" => new SolidColorBrush(Microsoft.UI.Colors.HotPink),
-            "友情" => new SolidColorBrush(Microsoft.UI.Colors.DodgerBlue),
-            "敌对" => new SolidColorBrush(Microsoft.UI.Colors.IndianRed),
-            "师徒" or "同门" => new SolidColorBrush(Microsoft.UI.Colors.MediumPurple),
-            "上下级" or "同事" => new SolidColorBrush(Microsoft.UI.Colors.Orange),
-            _ => new SolidColorBrush(Microsoft.UI.Colors.Gray),
+            if (Application.Current.Resources.TryGetValue(key, out var value))
+            {
+                if (value is Color color) return color;
+                if (value is SolidColorBrush brush) return brush.Color;
+            }
+            return fallback;
+        }
+
+        private static SolidColorBrush ThemeSolid(string key, Color fallback) =>
+            new(ThemeColor(key, fallback));
+
+        private static SolidColorBrush TypeBrush(string type) => type switch
+        {
+            "亲属" => ThemeSolid("WenshuGraphKinColor", Color.FromArgb(255, 94, 122, 104)),
+            "爱情" => ThemeSolid("WenshuGraphLoveColor", Color.FromArgb(255, 181, 106, 122)),
+            "友情" => ThemeSolid("WenshuGraphFriendColor", Color.FromArgb(255, 90, 122, 154)),
+            "敌对" => ThemeSolid("WenshuGraphRivalColor", Color.FromArgb(255, 168, 90, 74)),
+            "师徒" or "同门" => ThemeSolid("WenshuGraphMentorColor", Color.FromArgb(255, 122, 106, 154)),
+            "上下级" or "同事" => ThemeSolid("WenshuGraphWorkColor", Color.FromArgb(255, 176, 122, 58)),
+            _ => ThemeSolid("WenshuGraphOtherColor", Color.FromArgb(255, 122, 115, 108)),
         };
 
-        private static Brush RoleBrush(string role) =>
-            role.Contains("主角") ? new SolidColorBrush(Microsoft.UI.Colors.Goldenrod)
-            : role.Contains("反派") ? new SolidColorBrush(Microsoft.UI.Colors.Firebrick)
-            : new SolidColorBrush(Microsoft.UI.Colors.SteelBlue);
+        private static SolidColorBrush RoleBrush(string role) =>
+            role.Contains("主角") ? ThemeSolid("WenshuGraphHeroColor", Color.FromArgb(255, 184, 149, 74))
+            : role.Contains("反派") ? ThemeSolid("WenshuGraphVillainColor", Color.FromArgb(255, 139, 69, 64))
+            : ThemeSolid("WenshuGraphSupportColor", Color.FromArgb(255, 90, 106, 120));
 
         private void BuildGraph()
         {
             GraphCanvas.Children.Clear();
 
+            var ink = ThemeSolid("WenshuInkColor", Color.FromArgb(255, 42, 36, 28));
+            var inkSecondary = ThemeSolid("WenshuInkSecondaryColor", Color.FromArgb(255, 111, 100, 88));
+            var nodeStroke = ThemeSolid("WenshuGraphNodeStrokeColor", Color.FromArgb(255, 251, 247, 240));
+
             var characters = ViewModel.Characters.ToList();
             if (characters.Count == 0)
             {
+                var uiFont = Application.Current.Resources["WenshuUiFont"] as FontFamily
+                    ?? new FontFamily("Segoe UI Variable");
                 var hint = new TextBlock
                 {
-                    Text = "暂无人物，请先在“人物设计”页添加",
+                    Text = "暂无人物，请先在「人物设计」页添加",
                     FontSize = 16,
-                    Foreground = new SolidColorBrush(Microsoft.UI.Colors.Gray),
+                    FontFamily = uiFont,
+                    Foreground = inkSecondary,
                 };
-                Canvas.SetLeft(hint, GraphWidth / 2 - 120);
-                Canvas.SetTop(hint, GraphHeight / 2 - 12);
+                hint.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+                Canvas.SetLeft(hint, (GraphWidth - hint.DesiredSize.Width) / 2);
+                Canvas.SetTop(hint, (GraphHeight - hint.DesiredSize.Height) / 2);
                 GraphCanvas.Children.Add(hint);
                 return;
             }
 
-            // 人物环形布局
             var positions = new Dictionary<Guid, (double X, double Y)>();
             var radiusX = GraphWidth / 2 - 90;
             var radiusY = GraphHeight / 2 - 60;
@@ -90,7 +121,6 @@ namespace Novel.Views
                     GraphHeight / 2 + radiusY * Math.Sin(angle));
             }
 
-            // 连线（先画线，节点覆盖在上层）
             foreach (var r in ViewModel.Relationships)
             {
                 if (!positions.TryGetValue(r.FromId, out var a)
@@ -104,7 +134,8 @@ namespace Novel.Views
                     X2 = b.X,
                     Y2 = b.Y,
                     Stroke = brush,
-                    StrokeThickness = 2,
+                    StrokeThickness = 1.6,
+                    Opacity = 0.9,
                 };
                 ToolTipService.SetToolTip(line, $"{r.Name}（{r.Type}）");
                 GraphCanvas.Children.Add(line);
@@ -121,20 +152,19 @@ namespace Novel.Views
                 GraphCanvas.Children.Add(label);
             }
 
-            // 节点
             foreach (var c in characters)
             {
                 var (x, y) = positions[c.Id];
                 var node = new Ellipse
                 {
-                    Width = 40,
-                    Height = 40,
+                    Width = 36,
+                    Height = 36,
                     Fill = RoleBrush(c.Role),
-                    Stroke = new SolidColorBrush(Microsoft.UI.Colors.White),
+                    Stroke = nodeStroke,
                     StrokeThickness = 2,
                 };
-                Canvas.SetLeft(node, x - 20);
-                Canvas.SetTop(node, y - 20);
+                Canvas.SetLeft(node, x - 18);
+                Canvas.SetTop(node, y - 18);
                 var tip = string.IsNullOrWhiteSpace(c.Personality) ? $"{c.Name}（{c.Role}）" : $"{c.Name}（{c.Role}）\n{c.Personality}";
                 ToolTipService.SetToolTip(node, tip);
                 GraphCanvas.Children.Add(node);
@@ -143,12 +173,13 @@ namespace Novel.Views
                 {
                     Text = c.Name,
                     FontSize = 12,
+                    Foreground = ink,
                     Width = 120,
                     TextAlignment = TextAlignment.Center,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                 };
                 Canvas.SetLeft(name, x - 60);
-                Canvas.SetTop(name, y + 22);
+                Canvas.SetTop(name, y + 20);
                 GraphCanvas.Children.Add(name);
             }
         }

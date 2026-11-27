@@ -1,14 +1,10 @@
+﻿using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
-
-// To learn more about WinUI, the WinUI project structure,
-// and more about our project templates, see: http://aka.ms/winui-project-info.
 
 namespace Novel
 {
     /// <summary>
-    /// The application window. This hosts a Frame that displays pages. Add your
-    /// UI and logic to MainPage.xaml / MainPage.xaml.cs instead of here so you
-    /// can use Page features such as navigation events and the Loaded lifecycle.
+    /// 应用主窗口：自定义标题栏与根 Frame，内容由 MainPage 承载。
     /// </summary>
     public sealed partial class MainWindow : Window
     {
@@ -20,9 +16,13 @@ namespace Novel
             SetTitleBar(AppTitleBar);
 
             AppWindow.SetIcon("Assets/AppIcon.ico");
-            AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 860));
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(1440, 920));
+            if (AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                presenter.PreferredMinimumWidth = 1080;
+                presenter.PreferredMinimumHeight = 720;
+            }
 
-            // Navigate the root frame to the main page on startup.
             RootFrame.Navigate(typeof(MainPage));
         }
     }

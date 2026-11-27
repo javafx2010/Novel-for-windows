@@ -17,7 +17,7 @@
   <mp:PhoneIdentity PhoneProductId="5d410abd-6556-4c02-9f97-f0c5c5e84377" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>Novel</DisplayName>
+    <DisplayName>文枢</DisplayName>
     <PublisherDisplayName>Admin</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <uap10:PackageIntegrity>
@@ -39,8 +39,8 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="Novel"
-        Description="Novel"
+        DisplayName="文枢"
+        Description="文枢 —— 结构化写作工作台"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">

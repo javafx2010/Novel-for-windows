@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="Novel.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -6,74 +6,132 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:Novel"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d">
+    mc:Ignorable="d"
+    Background="{ThemeResource WenshuPageBrush}">
 
     <NavigationView
         x:Name="Nav"
-        PaneDisplayMode="Left"
-        OpenPaneLength="180"
+        AlwaysShowHeader="False"
         IsBackButtonVisible="Collapsed"
         IsSettingsVisible="False"
+        OpenPaneLength="252"
+        PaneDisplayMode="Left"
+        IsTitleBarAutoPaddingEnabled="False"
         SelectionChanged="Nav_SelectionChanged">
 
-        <NavigationView.Header>
-            <Grid ColumnSpacing="12" Padding="4,10,4,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock
-                    Text="{x:Bind ViewModel.ProjectTitle, Mode=OneWay}"
-                    Style="{StaticResource SubtitleTextBlockStyle}"
-                    VerticalAlignment="Center"
-                    TextTrimming="CharacterEllipsis" />
-                <CommandBar Grid.Column="1" DefaultLabelPosition="Right" OverflowButtonVisibility="Collapsed">
-                    <AppBarButton Label="新建" Icon="Add" Click="OnNewProject" ToolTipService.ToolTip="新建项目 (Ctrl+N)">
-                        <AppBarButton.KeyboardAccelerators>
-                            <KeyboardAccelerator Modifiers="Control" Key="N" />
-                        </AppBarButton.KeyboardAccelerators>
-                    </AppBarButton>
-                    <AppBarButton Label="打开" Icon="OpenFile" Click="OnOpenProject" ToolTipService.ToolTip="打开项目 (Ctrl+O)">
-                        <AppBarButton.KeyboardAccelerators>
-                            <KeyboardAccelerator Modifiers="Control" Key="O" />
-                        </AppBarButton.KeyboardAccelerators>
-                    </AppBarButton>
-                    <AppBarButton Label="保存" Icon="Save" Click="OnSaveProject" ToolTipService.ToolTip="保存项目 (Ctrl+S)">
-                        <AppBarButton.KeyboardAccelerators>
-                            <KeyboardAccelerator Modifiers="Control" Key="S" />
-                        </AppBarButton.KeyboardAccelerators>
-                    </AppBarButton>
-                </CommandBar>
-            </Grid>
-        </NavigationView.Header>
+        <NavigationView.PaneHeader>
+            <StackPanel Padding="16,8,16,16" Spacing="2">
+                <TextBlock Text="文枢" Style="{StaticResource WenshuBrandTextStyle}" />
+                <TextBlock Text="结构化写作工作台" Style="{StaticResource WenshuCaptionStyle}" />
+            </StackPanel>
+        </NavigationView.PaneHeader>
 
         <NavigationView.PaneFooter>
-            <TextBlock
-                Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
-                Margin="12,8"
-                TextWrapping="Wrap"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Border Padding="16,8,16,20">
+                <StackPanel Spacing="4">
+                    <TextBlock Text="状态" Style="{StaticResource WenshuKickerTextStyle}" />
+                    <TextBlock
+                        Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                        Style="{StaticResource WenshuCaptionStyle}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
         </NavigationView.PaneFooter>
 
         <NavigationView.MenuItems>
-            <NavigationViewItem Content="作品资料" Tag="project">
+            <NavigationViewItem
+                Content="作品资料"
+                Style="{StaticResource WenshuNavItemStyle}"
+                Tag="project">
                 <NavigationViewItem.Icon>
                     <FontIcon Glyph="&#xE70F;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="人物设计" Tag="characters">
+            <NavigationViewItem
+                Content="人物设计"
+                Style="{StaticResource WenshuNavItemStyle}"
+                Tag="characters">
                 <NavigationViewItem.Icon>
                     <FontIcon Glyph="&#xE77B;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
-            <NavigationViewItem Content="人物关系" Tag="relationships">
+            <NavigationViewItem
+                Content="人物关系"
+                Style="{StaticResource WenshuNavItemStyle}"
+                Tag="relationships">
                 <NavigationViewItem.Icon>
                     <FontIcon Glyph="&#xE8D4;" />
                 </NavigationViewItem.Icon>
             </NavigationViewItem>
         </NavigationView.MenuItems>
 
-        <Frame x:Name="ContentFrame" />
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Border
+                Padding="28,8,24,8"
+                BorderBrush="{ThemeResource WenshuHairlineBrush}"
+                BorderThickness="0,0,0,1"
+                Background="{ThemeResource WenshuPageBrush}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock
+                        Style="{StaticResource WenshuToolbarTitleStyle}"
+                        Text="{x:Bind ViewModel.ProjectTitle, Mode=OneWay}" />
+
+                    <StackPanel
+                        Grid.Column="1"
+                        Orientation="Horizontal"
+                        Spacing="2"
+                        VerticalAlignment="Center">
+                        <Button
+                            Click="OnNewProject"
+                            Style="{StaticResource WenshuToolbarButtonStyle}"
+                            ToolTipService.ToolTip="新建项目 (Ctrl+N)">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="N" Modifiers="Control" />
+                            </Button.KeyboardAccelerators>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="14" Glyph="&#xE710;" />
+                                <TextBlock Text="新建" />
+                            </StackPanel>
+                        </Button>
+                        <Button
+                            Click="OnOpenProject"
+                            Style="{StaticResource WenshuToolbarButtonStyle}"
+                            ToolTipService.ToolTip="打开项目 (Ctrl+O)">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="O" Modifiers="Control" />
+                            </Button.KeyboardAccelerators>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="14" Glyph="&#xE8E5;" />
+                                <TextBlock Text="打开" />
+                            </StackPanel>
+                        </Button>
+                        <Button
+                            Click="OnSaveProject"
+                            Style="{StaticResource WenshuToolbarButtonStyle}"
+                            ToolTipService.ToolTip="保存项目 (Ctrl+S)">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="S" Modifiers="Control" />
+                            </Button.KeyboardAccelerators>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon FontSize="14" Glyph="&#xE74E;" />
+                                <TextBlock Text="保存" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Frame x:Name="ContentFrame" Grid.Row="1" />
+        </Grid>
     </NavigationView>
 </Page>

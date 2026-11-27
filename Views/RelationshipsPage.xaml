@@ -1,186 +1,277 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="Novel.Views.RelationshipsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:conv="using:Novel.Services"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:m="using:Novel.Models"
-    xmlns:vm="using:Novel.ViewModels"
-    xmlns:conv="using:Novel.Services"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    mc:Ignorable="d">
+    xmlns:vm="using:Novel.ViewModels"
+    mc:Ignorable="d"
+    Background="{ThemeResource WenshuPageBrush}">
 
     <Page.Resources>
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <conv:BoolToVisibilityConverter x:Key="BoolToVisInvert" Invert="True" />
     </Page.Resources>
 
-    <Grid RowSpacing="12" Padding="4">
+    <Grid Padding="{StaticResource WenshuPagePadding}" RowSpacing="16">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 关系图 -->
-        <Border Grid.Row="0"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                Padding="12">
-            <StackPanel Spacing="8">
-                <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="人物关系图" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Click="OnRefreshGraphClick">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE72C;" FontSize="14" />
-                            <TextBlock Text="刷新关系图" />
-                        </StackPanel>
-                    </Button>
-                </Grid>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="6">
+                <TextBlock Style="{StaticResource WenshuPageTitleStyle}" Text="人物关系" />
+                <TextBlock
+                    Style="{StaticResource WenshuSubtitleStyle}"
+                    Text="用关系图查看脉络，并在下方维护人物之间的联系。" />
+            </StackPanel>
+            <Button
+                Grid.Column="1"
+                VerticalAlignment="Bottom"
+                Click="OnRefreshGraphClick"
+                Style="{StaticResource WenshuQuietButtonStyle}"
+                ToolTipService.ToolTip="刷新关系图">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                    <TextBlock Text="刷新关系图" />
+                </StackPanel>
+            </Button>
+        </Grid>
 
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Rectangle Width="14" Height="8" Fill="#FF2E8B57" /><TextBlock Text="亲属" VerticalAlignment="Center" />
+        <!-- 关系图 -->
+        <Border Grid.Row="1" Style="{StaticResource WenshuCardStyle}" Padding="20">
+            <StackPanel Spacing="12">
+                <TextBlock Style="{StaticResource WenshuSectionTitleStyle}" Text="关系图" />
+                <StackPanel Orientation="Horizontal" Spacing="16">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="8" Height="8" Fill="{ThemeResource WenshuGraphKinBrush}" />
+                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="亲属" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Rectangle Width="14" Height="8" Fill="#FFFF69B4" /><TextBlock Text="爱情" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="8" Height="8" Fill="{ThemeResource WenshuGraphLoveBrush}" />
+                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="爱情" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Rectangle Width="14" Height="8" Fill="#FF1E90FF" /><TextBlock Text="友情" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="8" Height="8" Fill="{ThemeResource WenshuGraphFriendBrush}" />
+                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="友情" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Rectangle Width="14" Height="8" Fill="#FFCD5C5C" /><TextBlock Text="敌对" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="8" Height="8" Fill="{ThemeResource WenshuGraphRivalBrush}" />
+                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="敌对" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Rectangle Width="14" Height="8" Fill="#FF9370DB" /><TextBlock Text="师徒/同门" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="8" Height="8" Fill="{ThemeResource WenshuGraphMentorBrush}" />
+                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="师徒 / 同门" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Rectangle Width="14" Height="8" Fill="#FFFF8C00" /><TextBlock Text="上下级/同事" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="8" Height="8" Fill="{ThemeResource WenshuGraphWorkBrush}" />
+                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="上下级 / 同事" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <Rectangle Width="14" Height="8" Fill="#FF808080" /><TextBlock Text="其他" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="8" Height="8" Fill="{ThemeResource WenshuGraphOtherBrush}" />
+                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="其他" />
                     </StackPanel>
                 </StackPanel>
 
-                <Viewbox Stretch="Uniform" MaxHeight="360">
+                <Viewbox MaxHeight="300" Stretch="Uniform">
                     <Canvas x:Name="GraphCanvas" Width="820" Height="430" />
                 </Viewbox>
             </StackPanel>
         </Border>
 
         <!-- 新建关系 -->
-        <Border Grid.Row="1"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                Padding="12">
-            <StackPanel Spacing="8">
-                <TextBlock Text="添加关系" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <ComboBox Header="人物 A" MinWidth="150"
-                              ItemsSource="{x:Bind ViewModel.Characters, Mode=OneWay}"
-                              SelectedItem="{x:Bind ViewModel.NewRelationFrom, Mode=TwoWay}"
-                              DisplayMemberPath="Name" />
-                    <ComboBox Header="人物 B" MinWidth="150"
-                              ItemsSource="{x:Bind ViewModel.Characters, Mode=OneWay}"
-                              SelectedItem="{x:Bind ViewModel.NewRelationTo, Mode=TwoWay}"
-                              DisplayMemberPath="Name" />
-                    <TextBox Header="关系名称" MinWidth="160"
-                             PlaceholderText="如：青梅竹马、结拜兄弟"
-                             Text="{x:Bind ViewModel.NewRelationName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <ComboBox Header="关系类型" MinWidth="120"
-                              ItemsSource="{x:Bind ViewModel.RelationTypes, Mode=OneWay}"
-                              SelectedItem="{x:Bind ViewModel.NewRelationType, Mode=TwoWay}" />
-                    <CheckBox Content="双向关系" MinWidth="100" VerticalAlignment="Bottom"
-                              IsChecked="{x:Bind ViewModel.NewRelationBidirectional, Mode=TwoWay}" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBox Header="关系说明（可选）" MinWidth="420"
-                             Text="{x:Bind ViewModel.NewRelationDescription, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <Button Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom"
-                            Command="{x:Bind ViewModel.AddRelationCommand}">
+        <Border Grid.Row="2" Style="{StaticResource WenshuCardStyle}" Padding="20">
+            <StackPanel Spacing="14">
+                <TextBlock Style="{StaticResource WenshuSectionTitleStyle}" Text="添加关系" />
+                <Grid ColumnSpacing="12" RowSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="1.2*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox
+                        Header="人物 A"
+                        HorizontalAlignment="Stretch"
+                        DisplayMemberPath="Name"
+                        ItemsSource="{x:Bind ViewModel.Characters, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.NewRelationFrom, Mode=TwoWay}" />
+                    <ComboBox
+                        Grid.Column="1"
+                        Header="人物 B"
+                        HorizontalAlignment="Stretch"
+                        DisplayMemberPath="Name"
+                        ItemsSource="{x:Bind ViewModel.Characters, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.NewRelationTo, Mode=TwoWay}" />
+                    <TextBox
+                        Grid.Column="2"
+                        Header="关系名称"
+                        PlaceholderText="如：青梅竹马、结拜兄弟"
+                        Text="{x:Bind ViewModel.NewRelationName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <ComboBox
+                        Grid.Column="3"
+                        Header="关系类型"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Bind ViewModel.RelationTypes, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.NewRelationType, Mode=TwoWay}" />
+                    <CheckBox
+                        Grid.Column="4"
+                        Margin="0,0,0,4"
+                        VerticalAlignment="Bottom"
+                        Content="双向关系"
+                        IsChecked="{x:Bind ViewModel.NewRelationBidirectional, Mode=TwoWay}" />
+                </Grid>
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        Header="关系说明（可选）"
+                        Text="{x:Bind ViewModel.NewRelationDescription, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button
+                        Grid.Column="1"
+                        VerticalAlignment="Bottom"
+                        Command="{x:Bind ViewModel.AddRelationCommand}"
+                        Style="{StaticResource WenshuAccentButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE710;" FontSize="14" />
+                            <FontIcon FontSize="14" Glyph="&#xE710;" />
                             <TextBlock Text="添加" />
                         </StackPanel>
                     </Button>
-                </StackPanel>
+                </Grid>
             </StackPanel>
         </Border>
 
         <!-- 关系列表 -->
-        <Grid Grid.Row="2" RowSpacing="8">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-            <Grid Grid.Row="0" ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="已有关系" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
-                <Button Grid.Column="1" Command="{x:Bind ViewModel.RefreshRelationRowsCommand}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE72C;" FontSize="14" />
-                        <TextBlock Text="刷新列表" />
-                    </StackPanel>
-                </Button>
-            </Grid>
+        <Border Grid.Row="3" Style="{StaticResource WenshuCardStyle}" Padding="20,16">
+            <Grid RowSpacing="10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        Style="{StaticResource WenshuSectionTitleStyle}"
+                        VerticalAlignment="Center"
+                        Text="已有关系" />
+                    <Button
+                        Grid.Column="1"
+                        Command="{x:Bind ViewModel.RefreshRelationRowsCommand}"
+                        Style="{StaticResource WenshuQuietButtonStyle}"
+                        ToolTipService.ToolTip="刷新列表">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                            <TextBlock Text="刷新列表" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
 
-            <ListView Grid.Row="1"
-                      SelectionMode="Single"
-                      ItemsSource="{x:Bind ViewModel.RelationRows, Mode=OneWay}"
-                      SelectedItem="{x:Bind ViewModel.SelectedRelationRow, Mode=TwoWay}">
-                <ListView.ItemTemplate>
-                    <DataTemplate x:DataType="vm:RelationRow">
-                        <Grid ColumnSpacing="8" Margin="0,4">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{x:Bind Display, Mode=OneWay}"
-                                       VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" />
-                            <Button Grid.Column="1"
+                <ListView
+                    Grid.Row="1"
+                    Style="{StaticResource WenshuListViewStyle}"
+                    ItemsSource="{x:Bind ViewModel.RelationRows, Mode=OneWay}"
+                    SelectedItem="{x:Bind ViewModel.SelectedRelationRow, Mode=TwoWay}">
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="vm:RelationRow">
+                            <Grid ColumnSpacing="12" Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock
+                                            FontWeight="SemiBold"
+                                            Style="{StaticResource WenshuBodyStyle}"
+                                            Text="{x:Bind FromName, Mode=OneWay}" />
+                                        <TextBlock
+                                            Style="{StaticResource WenshuCaptionStyle}"
+                                            Text="↔"
+                                            Visibility="{x:Bind Source.IsBidirectional, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+                                        <TextBlock
+                                            Style="{StaticResource WenshuCaptionStyle}"
+                                            Text="→"
+                                            Visibility="{x:Bind Source.IsBidirectional, Mode=OneWay, Converter={StaticResource BoolToVisInvert}}" />
+                                        <TextBlock
+                                            FontWeight="SemiBold"
+                                            Style="{StaticResource WenshuBodyStyle}"
+                                            Text="{x:Bind ToName, Mode=OneWay}" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="{x:Bind Source.Name, Mode=OneWay}" />
+                                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Opacity="0.7" Text="·" />
+                                        <TextBlock Style="{StaticResource WenshuCaptionStyle}" Text="{x:Bind Source.Type, Mode=OneWay}" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="1"
                                     Click="OnDeleteRelationClick"
+                                    Style="{StaticResource WenshuIconButtonStyle}"
                                     ToolTipService.ToolTip="删除此关系">
-                                <FontIcon Glyph="&#xE74D;" FontSize="14" />
-                            </Button>
-                        </Grid>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
-        </Grid>
+                                    <FontIcon
+                                        FontSize="14"
+                                        Foreground="{ThemeResource WenshuDangerBrush}"
+                                        Glyph="&#xE74D;" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Border>
 
         <!-- 选中关系编辑 -->
-        <Border Grid.Row="3"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                Padding="12"
-                Visibility="{x:Bind ViewModel.HasSelectedRelationRow, Mode=OneWay, Converter={StaticResource BoolToVis}}">
-            <StackPanel Spacing="8">
-                <TextBlock Text="编辑选中关系" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBox Header="关系名称" MinWidth="180"
-                             Text="{x:Bind ViewModel.SelectedRelationRow.Source.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <ComboBox Header="关系类型" MinWidth="120"
-                              ItemsSource="{x:Bind ViewModel.RelationTypes, Mode=OneWay}"
-                              SelectedItem="{x:Bind ViewModel.SelectedRelationRow.Source.Type, Mode=TwoWay}" />
-                    <CheckBox Content="双向关系" VerticalAlignment="Bottom"
-                              IsChecked="{x:Bind ViewModel.SelectedRelationRow.Source.IsBidirectional, Mode=TwoWay}" />
-                    <TextBox Header="关系说明" MinWidth="360"
-                             Text="{x:Bind ViewModel.SelectedRelationRow.Source.Description, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                </StackPanel>
+        <Border
+            Grid.Row="4"
+            Padding="20"
+            Style="{StaticResource WenshuCardStyle}"
+            Visibility="{x:Bind ViewModel.HasSelectedRelationRow, Mode=OneWay, Converter={StaticResource BoolToVis}}">
+            <StackPanel Spacing="14">
+                <TextBlock Style="{StaticResource WenshuSectionTitleStyle}" Text="编辑选中关系" />
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.2*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="1.6*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        Header="关系名称"
+                        Text="{x:Bind ViewModel.SelectedRelationRow.Source.Name, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <ComboBox
+                        Grid.Column="1"
+                        Header="关系类型"
+                        HorizontalAlignment="Stretch"
+                        ItemsSource="{x:Bind ViewModel.RelationTypes, Mode=OneWay}"
+                        SelectedItem="{x:Bind ViewModel.SelectedRelationRow.Source.Type, Mode=TwoWay}" />
+                    <CheckBox
+                        Grid.Column="2"
+                        Margin="0,0,0,4"
+                        VerticalAlignment="Bottom"
+                        Content="双向关系"
+                        IsChecked="{x:Bind ViewModel.SelectedRelationRow.Source.IsBidirectional, Mode=TwoWay}" />
+                    <TextBox
+                        Grid.Column="3"
+                        Header="关系说明"
+                        Text="{x:Bind ViewModel.SelectedRelationRow.Source.Description, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                </Grid>
             </StackPanel>
         </Border>
     </Grid>
