@@ -37,6 +37,11 @@ namespace Novel
             WinRT.Interop.WindowNative.GetWindowHandle(Window);
 
         /// <summary>
+        /// 应用级共享主视图模型（项目数据、人物与关系）。
+        /// </summary>
+        public static ViewModels.MainViewModel MainViewModel { get; } = new();
+
+        /// <summary>
         /// Initializes the singleton application object.
         /// </summary>
         public App()

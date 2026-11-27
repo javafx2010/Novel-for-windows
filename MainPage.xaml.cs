@@ -1,21 +1,39 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Novel.ViewModels;
-
-// To learn more about WinUI, the WinUI project structure,
-// and more about our project templates, see: http://aka.ms/winui-project-info.
+using Novel.Views;
 
 namespace Novel
 {
-    /// <summary>
-    /// The main content page displayed inside the application window.
-    /// </summary>
+    /// <summary>主页面：NavigationView 导航壳，承载作品资料 / 人物设计 / 人物关系三个页面。</summary>
     public sealed partial class MainPage : Page
     {
-        public MainPageViewModel ViewModel { get; } = new();
+        public MainViewModel ViewModel => App.MainViewModel;
 
         public MainPage()
         {
             InitializeComponent();
+            Nav.SelectedItem = Nav.MenuItems[0];
         }
+
+        private void Nav_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+        {
+            if (args.SelectedItem is NavigationViewItem item && item.Tag is string tag)
+            {
+                Type pageType = tag switch
+                {
+                    "characters" => typeof(CharactersPage),
+                    "relationships" => typeof(RelationshipsPage),
+                    _ => typeof(ProjectPage),
+                };
+                ContentFrame.Navigate(pageType);
+            }
+        }
+
+        private void OnNewProject(object sender, RoutedEventArgs e) => ViewModel.NewProjectCommand.Execute(null);
+
+        private void OnOpenProject(object sender, RoutedEventArgs e) => _ = ViewModel.OpenProjectCommand.ExecuteAsync(null);
+
+        private void OnSaveProject(object sender, RoutedEventArgs e) => _ = ViewModel.SaveProjectCommand.ExecuteAsync(null);
     }
 }

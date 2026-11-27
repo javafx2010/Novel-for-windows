@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="Novel.Views.ProjectPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <ScrollViewer Padding="4">
+        <StackPanel MaxWidth="760" HorizontalAlignment="Stretch" Spacing="12">
+            <TextBlock Text="作品资料" Style="{StaticResource SubtitleTextBlockStyle}" />
+
+            <TextBox
+                Header="书名"
+                PlaceholderText="例如：山海异闻录"
+                Text="{x:Bind ViewModel.ProjectTitle, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBox
+                Header="作者"
+                PlaceholderText="笔名"
+                Text="{x:Bind ViewModel.ProjectAuthor, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBox
+                Header="作品简介 / 核心设定"
+                PlaceholderText="一句话卖点、世界观概述、题材类型……"
+                AcceptsReturn="True"
+                Height="220"
+                TextWrapping="Wrap"
+                Text="{x:Bind ViewModel.ProjectSynopsis, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                TextWrapping="Wrap"
+                Text="提示：人物与关系请在左侧“人物设计”“人物关系”页维护；所有数据通过“保存”写入 .json 项目文件。" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>
