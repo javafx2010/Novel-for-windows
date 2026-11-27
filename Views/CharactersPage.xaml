@@ -68,7 +68,9 @@
 
                 <ListView
                     Grid.Row="3"
-                    Style="{StaticResource WenshuListViewStyle}"
+                    ItemContainerStyle="{StaticResource WenshuListViewItemStyle}"
+                    IsItemClickEnabled="False"
+                    SelectionMode="Single"
                     ItemsSource="{x:Bind ViewModel.FilteredCharacters, Mode=OneWay}"
                     SelectedItem="{x:Bind ViewModel.SelectedCharacter, Mode=TwoWay}">
                     <ListView.ItemTemplate>

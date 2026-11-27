@@ -185,7 +185,9 @@
 
                 <ListView
                     Grid.Row="1"
-                    Style="{StaticResource WenshuListViewStyle}"
+                    ItemContainerStyle="{StaticResource WenshuListViewItemStyle}"
+                    IsItemClickEnabled="False"
+                    SelectionMode="Single"
                     ItemsSource="{x:Bind ViewModel.RelationRows, Mode=OneWay}"
                     SelectedItem="{x:Bind ViewModel.SelectedRelationRow, Mode=TwoWay}">
                     <ListView.ItemTemplate>
