@@ -67,7 +67,60 @@
                 Foreground="{ThemeResource WenshuEditorTextBrush}"
                 IsSpellCheckEnabled="False"
                 PlaceholderText="开始写下你的故事…"
-                TextChanged="OnEditorTextChanged" />
+                TextChanged="OnEditorTextChanged">
+                <RichEditBox.ContextFlyout>
+                    <MenuFlyout>
+                        <MenuFlyoutItem x:Name="TtsMenuPlay" Click="OnTtsMenuPlay">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE767;" />
+                            </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem.Text>开始朗读（划选段落时朗读选区）</MenuFlyoutItem.Text>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="TtsMenuPause" Click="OnTtsMenuPause" IsEnabled="False">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE769;" />
+                            </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem.Text>暂停朗读</MenuFlyoutItem.Text>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem x:Name="TtsMenuStop" Click="OnTtsMenuStop" IsEnabled="False">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE74A;" />
+                            </MenuFlyoutItem.Icon>
+                            <MenuFlyoutItem.Text>停止朗读</MenuFlyoutItem.Text>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutSubItem x:Name="TtsMenuRate" Text="朗读语速">
+                            <ToggleMenuFlyoutItem x:Name="Rate050" Click="OnTtsRateClicked" Text="0.5x" Tag="0.5" />
+                            <ToggleMenuFlyoutItem x:Name="Rate075" Click="OnTtsRateClicked" Text="0.75x" Tag="0.75" />
+                            <ToggleMenuFlyoutItem x:Name="Rate100" Click="OnTtsRateClicked" Text="1x" Tag="1" IsChecked="True" />
+                            <ToggleMenuFlyoutItem x:Name="Rate125" Click="OnTtsRateClicked" Text="1.25x" Tag="1.25" />
+                            <ToggleMenuFlyoutItem x:Name="Rate150" Click="OnTtsRateClicked" Text="1.5x" Tag="1.5" />
+                            <ToggleMenuFlyoutItem x:Name="Rate200" Click="OnTtsRateClicked" Text="2x" Tag="2" />
+                        </MenuFlyoutSubItem>
+                        <MenuFlyoutSeparator />
+                        <MenuFlyoutItem Click="OnMenuCut" Text="剪切">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE8C6;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Click="OnMenuCopy" Text="复制">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE8C8;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Click="OnMenuPaste" Text="粘贴">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE77F;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                        <MenuFlyoutItem Click="OnMenuSelectAll" Text="全选">
+                            <MenuFlyoutItem.Icon>
+                                <FontIcon Glyph="&#xE8B3;" />
+                            </MenuFlyoutItem.Icon>
+                        </MenuFlyoutItem>
+                    </MenuFlyout>
+                </RichEditBox.ContextFlyout>
+            </RichEditBox>
         </ScrollViewer>
     </Grid>
 </Page>

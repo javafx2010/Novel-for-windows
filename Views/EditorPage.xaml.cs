@@ -35,6 +35,10 @@ namespace Novel.Views
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MainViewModel.CurrentChapter)) LoadCurrentChapter();
+            if (e.PropertyName is nameof(MainViewModel.TtsActive) or nameof(MainViewModel.TtsPaused))
+            {
+                UpdateTtsMenuState();
+            }
         }
 
         private void LoadCurrentChapter()
@@ -195,6 +199,92 @@ namespace Novel.Views
         {
             Editor.Document.Selection?.SetRange(segment.Start, segment.End);
             Editor.Document.Selection?.ScrollIntoView(Microsoft.UI.Text.PointOptions.None);
+        }
+
+        // ———— 右键菜单：朗读与文本命令 ————
+
+        private void OnTtsMenuPlay(object sender, RoutedEventArgs e) => TtsPlay();
+        private void OnTtsMenuPause(object sender, RoutedEventArgs e) => TtsPauseOrResume();
+        private void OnTtsMenuStop(object sender, RoutedEventArgs e) => TtsStop();
+
+        private void OnTtsRateClicked(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ToggleMenuFlyoutItem item
+                || item.Tag is not string tag
+                || !double.TryParse(tag, System.Globalization.CultureInfo.InvariantCulture, out var rate))
+            {
+                return;
+            }
+
+            Services.TtsService.Instance.Rate = rate;
+            foreach (var toggle in new[] { Rate050, Rate075, Rate100, Rate125, Rate150, Rate200 })
+            {
+                toggle.IsChecked = toggle == item;
+            }
+        }
+
+        private async void OnMenuCut(object sender, RoutedEventArgs e)
+        {
+            await CopySelectionAsync();
+            Editor.Document.Selection?.SetText(Microsoft.UI.Text.TextSetOptions.None, "");
+        }
+
+        private async void OnMenuCopy(object sender, RoutedEventArgs e) => await CopySelectionAsync();
+
+        /// <summary>把当前选区以 RTF + 纯文本写入剪贴板。</summary>
+        private async Task CopySelectionAsync()
+        {
+            var selection = Editor.Document.Selection;
+            if (selection is null || selection.StartPosition == selection.EndPosition) return;
+            selection.GetText(Microsoft.UI.Text.TextGetOptions.FormatRtf, out var rtf);
+            selection.GetText(Microsoft.UI.Text.TextGetOptions.None, out var text);
+
+            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            package.SetText(text);
+            if (!string.IsNullOrEmpty(rtf)) package.SetRtf(rtf);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+            await Task.CompletedTask;
+        }
+
+        private async void OnMenuPaste(object sender, RoutedEventArgs e)
+        {
+            var selection = Editor.Document.Selection;
+            if (selection is null) return;
+            try
+            {
+                var view = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+                if (view.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Rtf))
+                {
+                    var rtf = await view.GetTextAsync(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Rtf);
+                    selection.SetText(Microsoft.UI.Text.TextSetOptions.FormatRtf, rtf);
+                }
+                else
+                {
+                    var text = await view.GetTextAsync();
+                    selection.SetText(Microsoft.UI.Text.TextSetOptions.None, text);
+                }
+            }
+            catch
+            {
+                // 剪贴板内容不可读时静默失败
+            }
+        }
+
+        private void OnMenuSelectAll(object sender, RoutedEventArgs e)
+        {
+            Editor.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            Editor.Document.GetText(Microsoft.UI.Text.TextGetOptions.None, out var full);
+            Editor.Document.Selection?.SetRange(0, full.Length);
+        }
+
+        /// <summary>朗读状态变化时同步右键菜单文案与可用性。</summary>
+        private void UpdateTtsMenuState()
+        {
+            var active = ViewModel.TtsActive;
+            TtsMenuPlay.Text = active ? "重新开始朗读" : "开始朗读（划选段落时朗读选区）";
+            TtsMenuPause.IsEnabled = active;
+            TtsMenuPause.Text = ViewModel.TtsPaused ? "继续朗读" : "暂停朗读";
+            TtsMenuStop.IsEnabled = active;
         }
 
         protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
