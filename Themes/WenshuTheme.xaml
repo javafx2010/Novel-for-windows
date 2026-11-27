@@ -10,21 +10,25 @@
 
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-            <Color x:Key="WenshuPageColor">#FFF4EFE6</Color>
-            <Color x:Key="WenshuPaneColor">#FFEFE8DC</Color>
-            <Color x:Key="WenshuCardColor">#FFFBF7F0</Color>
-            <Color x:Key="WenshuFieldColor">#FFFFFDF9</Color>
-            <Color x:Key="WenshuInkColor">#FF2A241C</Color>
-            <Color x:Key="WenshuInkSecondaryColor">#FF6F6458</Color>
-            <Color x:Key="WenshuInkTertiaryColor">#FF8A7D70</Color>
-            <Color x:Key="WenshuStrokeColor">#FFE2D8CC</Color>
-            <Color x:Key="WenshuStrokeStrongColor">#FFD0C4B4</Color>
-            <Color x:Key="WenshuAccentColor">#FF8E3D32</Color>
-            <Color x:Key="WenshuAccentHoverColor">#FFA34A3D</Color>
-            <Color x:Key="WenshuAccentSoftColor">#FFF3E6E1</Color>
-            <Color x:Key="WenshuDangerColor">#FF9A4440</Color>
-            <Color x:Key="WenshuMonogramColor">#FFEDE4D6</Color>
-            <Color x:Key="WenshuHairlineColor">#D8E2D8CC</Color>
+            <Color x:Key="WenshuPageColor">#FFFFFFFF</Color>
+            <Color x:Key="WenshuPaneColor">#FFF7F8FA</Color>
+            <Color x:Key="WenshuCardColor">#FFFFFFFF</Color>
+            <Color x:Key="WenshuFieldColor">#FFFFFFFF</Color>
+            <Color x:Key="WenshuInkColor">#FF1F2430</Color>
+            <Color x:Key="WenshuInkSecondaryColor">#FF6B7280</Color>
+            <Color x:Key="WenshuInkTertiaryColor">#FF9AA1AD</Color>
+            <Color x:Key="WenshuStrokeColor">#FFE3E6EC</Color>
+            <Color x:Key="WenshuStrokeStrongColor">#FFD3D7E0</Color>
+            <Color x:Key="WenshuAccentColor">#FF5B5BD6</Color>
+            <Color x:Key="WenshuAccentHoverColor">#FF4A4AC4</Color>
+            <Color x:Key="WenshuAccentSoftColor">#FFEEF0FF</Color>
+            <Color x:Key="WenshuDangerColor">#FFE5484D</Color>
+            <Color x:Key="WenshuSuccessColor">#FF2E9E6B</Color>
+            <Color x:Key="WenshuWarningColor">#FFD98A2B</Color>
+            <Color x:Key="WenshuEditorBgColor">#FFFFFDF8</Color>
+            <Color x:Key="WenshuEditorTextColor">#FF2B2B2B</Color>
+            <Color x:Key="WenshuMonogramColor">#FFEEF0FF</Color>
+            <Color x:Key="WenshuHairlineColor">#D8E3E6EC</Color>
 
             <Color x:Key="WenshuGraphKinColor">#FF5E7A68</Color>
             <Color x:Key="WenshuGraphLoveColor">#FFB56A7A</Color>
@@ -38,13 +42,13 @@
             <Color x:Key="WenshuGraphSupportColor">#FF5A6A78</Color>
             <Color x:Key="WenshuGraphNodeStrokeColor">#FFFBF7F0</Color>
 
-            <Color x:Key="SystemAccentColor">#FF8E3D32</Color>
-            <Color x:Key="SystemAccentColorLight1">#FFA34A3D</Color>
-            <Color x:Key="SystemAccentColorLight2">#FFC46B5C</Color>
-            <Color x:Key="SystemAccentColorLight3">#FFE0A89E</Color>
-            <Color x:Key="SystemAccentColorDark1">#FF7A342B</Color>
-            <Color x:Key="SystemAccentColorDark2">#FF5E2821</Color>
-            <Color x:Key="SystemAccentColorDark3">#FF3F1B16</Color>
+            <Color x:Key="SystemAccentColor">#FF5B5BD6</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF6E6EE0</Color>
+            <Color x:Key="SystemAccentColorLight2">#FF8E8EEA</Color>
+            <Color x:Key="SystemAccentColorLight3">#FFBFBFF4</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF4A4AC4</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF3A3AA2</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF26266B</Color>
 
             <SolidColorBrush x:Key="WenshuPageBrush" Color="{StaticResource WenshuPageColor}" />
             <SolidColorBrush x:Key="WenshuPaneBrush" Color="{StaticResource WenshuPaneColor}" />
@@ -59,6 +63,10 @@
             <SolidColorBrush x:Key="WenshuAccentHoverBrush" Color="{StaticResource WenshuAccentHoverColor}" />
             <SolidColorBrush x:Key="WenshuAccentSoftBrush" Color="{StaticResource WenshuAccentSoftColor}" />
             <SolidColorBrush x:Key="WenshuDangerBrush" Color="{StaticResource WenshuDangerColor}" />
+            <SolidColorBrush x:Key="WenshuSuccessBrush" Color="{StaticResource WenshuSuccessColor}" />
+            <SolidColorBrush x:Key="WenshuWarningBrush" Color="{StaticResource WenshuWarningColor}" />
+            <SolidColorBrush x:Key="WenshuEditorBgBrush" Color="{StaticResource WenshuEditorBgColor}" />
+            <SolidColorBrush x:Key="WenshuEditorTextBrush" Color="{StaticResource WenshuEditorTextColor}" />
             <SolidColorBrush x:Key="WenshuMonogramBrush" Color="{StaticResource WenshuMonogramColor}" />
             <SolidColorBrush x:Key="WenshuHairlineBrush" Color="{StaticResource WenshuHairlineColor}" />
             <SolidColorBrush x:Key="WenshuGraphKinBrush" Color="{StaticResource WenshuGraphKinColor}" />
@@ -86,21 +94,25 @@
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
-            <Color x:Key="WenshuPageColor">#FF1A1714</Color>
-            <Color x:Key="WenshuPaneColor">#FF161310</Color>
-            <Color x:Key="WenshuCardColor">#FF24201B</Color>
-            <Color x:Key="WenshuFieldColor">#FF2C2721</Color>
-            <Color x:Key="WenshuInkColor">#FFEDE6DC</Color>
-            <Color x:Key="WenshuInkSecondaryColor">#FFB3A898</Color>
-            <Color x:Key="WenshuInkTertiaryColor">#FF8A8074</Color>
-            <Color x:Key="WenshuStrokeColor">#FF3C362E</Color>
-            <Color x:Key="WenshuStrokeStrongColor">#FF4A433A</Color>
-            <Color x:Key="WenshuAccentColor">#FFC9A078</Color>
-            <Color x:Key="WenshuAccentHoverColor">#FFD4B089</Color>
-            <Color x:Key="WenshuAccentSoftColor">#FF3A3228</Color>
-            <Color x:Key="WenshuDangerColor">#FFD08880</Color>
-            <Color x:Key="WenshuMonogramColor">#FF3A342C</Color>
-            <Color x:Key="WenshuHairlineColor">#D83C362E</Color>
+            <Color x:Key="WenshuPageColor">#FF1E1F24</Color>
+            <Color x:Key="WenshuPaneColor">#FF23242A</Color>
+            <Color x:Key="WenshuCardColor">#FF26272E</Color>
+            <Color x:Key="WenshuFieldColor">#FF2C2D35</Color>
+            <Color x:Key="WenshuInkColor">#FFE8E9EE</Color>
+            <Color x:Key="WenshuInkSecondaryColor">#FF9AA1AD</Color>
+            <Color x:Key="WenshuInkTertiaryColor">#FF6B7280</Color>
+            <Color x:Key="WenshuStrokeColor">#FF33353D</Color>
+            <Color x:Key="WenshuStrokeStrongColor">#FF3E404A</Color>
+            <Color x:Key="WenshuAccentColor">#FF8B8BF0</Color>
+            <Color x:Key="WenshuAccentHoverColor">#FF9D9DF5</Color>
+            <Color x:Key="WenshuAccentSoftColor">#FF2C2D45</Color>
+            <Color x:Key="WenshuDangerColor">#FFE5484D</Color>
+            <Color x:Key="WenshuSuccessColor">#FF4CC38A</Color>
+            <Color x:Key="WenshuWarningColor">#FFE0A458</Color>
+            <Color x:Key="WenshuEditorBgColor">#FF1B1C20</Color>
+            <Color x:Key="WenshuEditorTextColor">#FFD6D6D8</Color>
+            <Color x:Key="WenshuMonogramColor">#FF2C2D45</Color>
+            <Color x:Key="WenshuHairlineColor">#D833353D</Color>
 
             <Color x:Key="WenshuGraphKinColor">#FF7A9A86</Color>
             <Color x:Key="WenshuGraphLoveColor">#FFC48492</Color>
@@ -114,13 +126,13 @@
             <Color x:Key="WenshuGraphSupportColor">#FF7A8A98</Color>
             <Color x:Key="WenshuGraphNodeStrokeColor">#FF24201B</Color>
 
-            <Color x:Key="SystemAccentColor">#FFC9A078</Color>
-            <Color x:Key="SystemAccentColorLight1">#FFD4B089</Color>
-            <Color x:Key="SystemAccentColorLight2">#FFE0C4A4</Color>
-            <Color x:Key="SystemAccentColorLight3">#FFEDE0CC</Color>
-            <Color x:Key="SystemAccentColorDark1">#FFB08860</Color>
-            <Color x:Key="SystemAccentColorDark2">#FF8E6C4C</Color>
-            <Color x:Key="SystemAccentColorDark3">#FF6A5038</Color>
+            <Color x:Key="SystemAccentColor">#FF8B8BF0</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF9D9DF5</Color>
+            <Color x:Key="SystemAccentColorLight2">#FFB3B3F8</Color>
+            <Color x:Key="SystemAccentColorLight3">#FFD8D8FC</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF7676DB</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF5E5EBB</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF3D3D7E</Color>
 
             <SolidColorBrush x:Key="WenshuPageBrush" Color="{StaticResource WenshuPageColor}" />
             <SolidColorBrush x:Key="WenshuPaneBrush" Color="{StaticResource WenshuPaneColor}" />
@@ -135,6 +147,10 @@
             <SolidColorBrush x:Key="WenshuAccentHoverBrush" Color="{StaticResource WenshuAccentHoverColor}" />
             <SolidColorBrush x:Key="WenshuAccentSoftBrush" Color="{StaticResource WenshuAccentSoftColor}" />
             <SolidColorBrush x:Key="WenshuDangerBrush" Color="{StaticResource WenshuDangerColor}" />
+            <SolidColorBrush x:Key="WenshuSuccessBrush" Color="{StaticResource WenshuSuccessColor}" />
+            <SolidColorBrush x:Key="WenshuWarningBrush" Color="{StaticResource WenshuWarningColor}" />
+            <SolidColorBrush x:Key="WenshuEditorBgBrush" Color="{StaticResource WenshuEditorBgColor}" />
+            <SolidColorBrush x:Key="WenshuEditorTextBrush" Color="{StaticResource WenshuEditorTextColor}" />
             <SolidColorBrush x:Key="WenshuMonogramBrush" Color="{StaticResource WenshuMonogramColor}" />
             <SolidColorBrush x:Key="WenshuHairlineBrush" Color="{StaticResource WenshuHairlineColor}" />
             <SolidColorBrush x:Key="WenshuGraphKinBrush" Color="{StaticResource WenshuGraphKinColor}" />

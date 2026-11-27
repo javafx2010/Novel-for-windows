@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="Novel.Views.EditorPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource WenshuPageBrush}"
+    NavigationCacheMode="Required">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 头部：面包屑 + 章节标题 -->
+        <StackPanel Padding="0,20,0,0" Spacing="8">
+            <TextBlock
+                HorizontalAlignment="Center"
+                FontSize="11.5"
+                Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                Text="{x:Bind ViewModel.BreadcrumbText, Mode=OneWay}" />
+            <TextBox
+                HorizontalAlignment="Center"
+                Width="560"
+                FontFamily="{StaticResource WenshuDisplayFont}"
+                FontSize="22"
+                FontWeight="Bold"
+                MaxLength="60"
+                PlaceholderText="章节标题"
+                Text="{x:Bind ViewModel.CurrentChapter.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                TextAlignment="Center" />
+        </StackPanel>
+
+        <!-- 编辑器工具行 -->
+        <StackPanel
+            Grid.Row="1"
+            HorizontalAlignment="Center"
+            Orientation="Horizontal"
+            Padding="0,10,0,4"
+            Spacing="2">
+            <Button Click="OnQuote" Style="{StaticResource WenshuToolbarButtonStyle}" ToolTipService.ToolTip="引用">
+                <FontIcon FontSize="14" Glyph="&#xE8AF;" />
+            </Button>
+            <Button Click="OnSeparator" Style="{StaticResource WenshuToolbarButtonStyle}" ToolTipService.ToolTip="插入分隔线">
+                <FontIcon FontSize="14" Glyph="&#xE76B;" />
+            </Button>
+            <Button Click="OnClearFormat" Style="{StaticResource WenshuToolbarButtonStyle}" ToolTipService.ToolTip="清除所选格式">
+                <FontIcon FontSize="14" Glyph="&#xE74E;" />
+            </Button>
+        </StackPanel>
+
+        <!-- 正文 -->
+        <ScrollViewer Grid.Row="2" Padding="40,10,40,80">
+            <RichEditBox
+                x:Name="Editor"
+                MinHeight="400"
+                MaxWidth="720"
+                HorizontalAlignment="Stretch"
+                Background="{ThemeResource WenshuEditorBgBrush}"
+                BorderThickness="0"
+                FontFamily="{StaticResource WenshuDisplayFont}"
+                FontSize="16"
+                Foreground="{ThemeResource WenshuEditorTextBrush}"
+                IsSpellCheckEnabled="False"
+                PlaceholderText="开始写下你的故事…"
+                TextChanged="OnEditorTextChanged" />
+        </ScrollViewer>
+    </Grid>
+</Page>

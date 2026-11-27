@@ -6,7 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:Novel"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    Title="文枢"
+    Title="墨匠 · 小说创作台"
     mc:Ignorable="d">
     <Window.SystemBackdrop>
         <MicaBackdrop />
@@ -20,8 +20,8 @@
 
         <TitleBar
             x:Name="AppTitleBar"
-            Title="文枢"
-            Subtitle="结构化写作工作台">
+            Title="墨匠"
+            Subtitle="小说创作台 · 结构化写作工作台">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="Assets/AppIcon.ico" />
             </TitleBar.IconSource>

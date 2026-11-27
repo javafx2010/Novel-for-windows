@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="Novel.Views.OutlinePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:m="using:Novel.Models"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource WenshuPageBrush}"
+    NavigationCacheMode="Required">
+
+    <ScrollViewer Padding="26,20,26,40">
+        <StackPanel MaxWidth="900" HorizontalAlignment="Stretch">
+            <TextBlock
+                FontFamily="{StaticResource WenshuDisplayFont}"
+                FontSize="17"
+                FontWeight="Bold"
+                Foreground="{ThemeResource WenshuInkBrush}"
+                Text="大纲视图" />
+            <TextBlock
+                Margin="0,3,0,16"
+                FontSize="12"
+                Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                Text="全书章节概要一览；点击任意章节即可跳转编辑。" />
+
+            <!-- 表头 -->
+            <Grid
+                Margin="0,0,0,4"
+                Padding="14,7"
+                Background="{ThemeResource WenshuPaneBrush}"
+                BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="220" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="72" />
+                    <ColumnDefinition Width="64" />
+                    <ColumnDefinition Width="90" />
+                </Grid.ColumnDefinitions>
+                <TextBlock FontSize="11.5" Foreground="{ThemeResource WenshuInkTertiaryBrush}" Text="章节" />
+                <TextBlock Grid.Column="1" FontSize="11.5" Foreground="{ThemeResource WenshuInkTertiaryBrush}" Text="概要" />
+                <TextBlock Grid.Column="2" FontSize="11.5" Foreground="{ThemeResource WenshuInkTertiaryBrush}" Text="状态" />
+                <TextBlock Grid.Column="3" FontSize="11.5" Foreground="{ThemeResource WenshuInkTertiaryBrush}" Text="字数" />
+                <TextBlock Grid.Column="4" FontSize="11.5" Foreground="{ThemeResource WenshuInkTertiaryBrush}" Text="视角" />
+            </Grid>
+
+            <ItemsControl ItemsSource="{x:Bind ViewModel.Volumes, Mode=OneWay}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="m:Volume">
+                        <StackPanel Margin="0,0,0,12">
+                            <!-- 卷头行 -->
+                            <Border
+                                Margin="0,0,0,4"
+                                Padding="14,8"
+                                Background="{ThemeResource WenshuAccentSoftBrush}"
+                                BorderBrush="{ThemeResource WenshuAccentBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        FontSize="13.5"
+                                        FontWeight="Bold"
+                                        Foreground="{ThemeResource WenshuAccentBrush}"
+                                        Text="{x:Bind Title, Mode=OneWay}" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        FontSize="11.5"
+                                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                        Text="12 字" />
+                                </Grid>
+                            </Border>
+
+                            <ItemsControl ItemsSource="{x:Bind Chapters, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="m:Chapter">
+                                        <Button
+                                            Margin="0,1"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Stretch"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            CornerRadius="8"
+                                            MinHeight="0"
+                                            Padding="0"
+                                            Click="OnChapterClick">
+                                            <Grid Margin="14,8" ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="220" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="72" />
+                                                    <ColumnDefinition Width="64" />
+                                                    <ColumnDefinition Width="90" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                                    <Ellipse Width="7" Height="7" Fill="{x:Bind Status, Mode=OneWay, Converter={StaticResource StatusBrush}}" />
+                                                    <TextBlock
+                                                        FontSize="12.5"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{ThemeResource WenshuInkBrush}"
+                                                        Text="{x:Bind Title, Mode=OneWay}"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock
+                                                    Grid.Column="1"
+                                                    FontSize="12"
+                                                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                                    MaxLines="2"
+                                                    Text="{x:Bind Summary, Mode=OneWay}"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    TextWrapping="Wrap" />
+                                                <Border
+                                                    Grid.Column="2"
+                                                    Padding="8,2"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    Background="{x:Bind Status, Mode=OneWay, Converter={StaticResource StatusBrush}}"
+                                                    CornerRadius="12">
+                                                    <TextBlock FontSize="10.5" Foreground="White" Text="{x:Bind Status, Mode=OneWay}" />
+                                                </Border>
+                                                <TextBlock
+                                                    Grid.Column="3"
+                                                    FontSize="12"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                                    Text="{x:Bind WordCount, Mode=OneWay}" />
+                                                <TextBlock
+                                                    Grid.Column="4"
+                                                    FontSize="12"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                                    Text="{x:Bind Pov, Mode=OneWay}"
+                                                    TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
