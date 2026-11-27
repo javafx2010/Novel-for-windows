@@ -61,5 +61,21 @@ namespace Novel.Services
         {
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(project, Options));
         }
+
+        /// <summary>按路径装载项目文件（启动时恢复上次工程用）；失败返回 null。</summary>
+        public static NovelProject? TryLoadFromPath(string path)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+                var project = JsonSerializer.Deserialize<NovelProject>(File.ReadAllText(path), Options);
+                if (project is not null) LastOpenedPath = path;
+                return project;
+            }
+            catch
+            {
+                return null;
+            }
+        }
     }
 }

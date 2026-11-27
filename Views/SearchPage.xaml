@@ -92,7 +92,7 @@
                                     <Run
                                         FontWeight="Bold"
                                         Foreground="{ThemeResource WenshuAccentBrush}"
-                                        Text="{x:Bind Hit, Mode=OneWay}" />
+                                        Text="{x:Bind Hit, Mode=OneTime}" />
                                     <Run Text="{x:Bind After, Mode=OneTime}" />
                                 </TextBlock>
                             </StackPanel>

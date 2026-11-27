@@ -66,7 +66,36 @@ namespace Novel.ViewModels
 
         public MainViewModel()
         {
-            LoadProject(SampleData.Create(), null);
+            // 从本地偏好数据库恢复上次工作现场；无记录时载入示例书稿
+            var prefs = PreferencesService.Current;
+            SideTab = prefs.LastSideTab;
+            var last = ProjectService.TryLoadFromPath(prefs.LastProjectPath);
+            if (last is not null)
+            {
+                LoadProject(last, prefs.LastProjectPath);
+            }
+            else
+            {
+                LoadProject(SampleData.Create(), null);
+            }
+
+            if (Guid.TryParse(prefs.LastChapterId, out var chapterId))
+            {
+                var chapter = Volumes.SelectMany(v => v.Chapters).FirstOrDefault(c => c.Id == chapterId);
+                if (chapter is not null) CurrentChapter = chapter;
+            }
+            CurrentViewKey = prefs.LastViewKey;
+        }
+
+        /// <summary>把当前工作现场（项目路径 / 章节 / 页签）写入偏好库。</summary>
+        private void PersistPrefs()
+        {
+            var prefs = PreferencesService.Current;
+            prefs.LastProjectPath = CurrentFilePath;
+            prefs.LastChapterId = CurrentChapter?.Id.ToString() ?? "";
+            prefs.LastViewKey = CurrentViewKey;
+            prefs.LastSideTab = SideTab;
+            PreferencesService.Save();
         }
 
         // ———————————————————— 计数与目标 ————————————————————
@@ -271,13 +300,22 @@ namespace Novel.ViewModels
             if (chapter is null) return;
             CurrentChapter = chapter;
             CurrentViewKey = "editor";
+            PersistPrefs();
         }
 
         [RelayCommand]
-        private void SwitchView(string key) => CurrentViewKey = key;
+        private void SwitchView(string key)
+        {
+            CurrentViewKey = key;
+            PersistPrefs();
+        }
 
         [RelayCommand]
-        private void SwitchSide(string key) => SideTab = key;
+        private void SwitchSide(string key)
+        {
+            SideTab = key;
+            PersistPrefs();
+        }
 
         [RelayCommand]
         private void NewChapter()
@@ -312,7 +350,11 @@ namespace Novel.ViewModels
         private async Task OpenProjectAsync()
         {
             var project = await ProjectService.OpenAsync();
-            if (project is not null) LoadProject(project, ProjectService.LastOpenedPath);
+            if (project is not null)
+            {
+                LoadProject(project, ProjectService.LastOpenedPath);
+                PersistPrefs();
+            }
         }
 
         [RelayCommand]
@@ -335,6 +377,7 @@ namespace Novel.ViewModels
                         SaveStatus = $"已保存 {DateTime.Now:HH:mm}";
                     }
                 }
+                PersistPrefs();
             }
             catch (Exception ex)
             {

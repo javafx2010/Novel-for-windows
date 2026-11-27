@@ -18,6 +18,14 @@ namespace Novel
         public MainPage()
         {
             InitializeComponent();
+
+            // 从偏好库恢复界面状态（夜间模式 / 专注模式 / 上次视图）
+            var prefs = PreferencesService.Current;
+            _darkTheme = prefs.IsDarkTheme;
+            if (_darkTheme) RootGrid.RequestedTheme = ElementTheme.Dark;
+            _focusMode = prefs.FocusMode;
+            if (_focusMode) ApplyFocusMode();
+
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
             ViewFrame.Navigate(typeof(Views.EditorPage));
         }
@@ -90,6 +98,13 @@ namespace Novel
         private void OnToggleFocus(object sender, RoutedEventArgs e)
         {
             _focusMode = !_focusMode;
+            ApplyFocusMode();
+            PreferencesService.Current.FocusMode = _focusMode;
+            PreferencesService.Save();
+        }
+
+        private void ApplyFocusMode()
+        {
             LeftPanel.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
             RightPanel.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
             ToolbarRow.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
@@ -99,6 +114,8 @@ namespace Novel
         {
             _darkTheme = !_darkTheme;
             RootGrid.RequestedTheme = _darkTheme ? ElementTheme.Dark : ElementTheme.Light;
+            PreferencesService.Current.IsDarkTheme = _darkTheme;
+            PreferencesService.Save();
         }
 
         // ———— 统计 ————
