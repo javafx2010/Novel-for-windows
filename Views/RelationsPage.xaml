@@ -116,6 +116,12 @@
                     </StackPanel>
 
                     <Grid Grid.Row="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel x:Name="RelLegend" Margin="0,0,0,6" Orientation="Horizontal" Spacing="12" />
+                        <Grid Grid.Row="1">
                         <ScrollViewer x:Name="RelationsList">
                             <StackPanel>
                                 <TextBlock
@@ -140,13 +146,27 @@
                                                 MinHeight="0"
                                                 Padding="11,9">
                                                 <StackPanel Spacing="5">
-                                                    <StackPanel Orientation="Horizontal" Spacing="7">
-                                                        <Ellipse Width="9" Height="9" Fill="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}" />
-                                                        <TextBlock FontSize="12.5" FontWeight="Bold" Text="{x:Bind Name, Mode=OneWay}" />
-                                                        <Border Padding="7,2" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="10">
-                                                            <TextBlock FontSize="10" Foreground="{ThemeResource WenshuAccentBrush}" Text="{x:Bind Type, Mode=OneWay}" />
-                                                        </Border>
-                                                    </StackPanel>
+                                                    <Grid>
+                                                        <StackPanel Orientation="Horizontal" Spacing="7">
+                                                            <Ellipse Width="9" Height="9" Fill="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}" />
+                                                            <TextBlock FontSize="12.5" FontWeight="Bold" Text="{x:Bind Name, Mode=OneWay}" />
+                                                            <Border Padding="7,2" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="10">
+                                                                <TextBlock FontSize="10" Foreground="{ThemeResource WenshuAccentBrush}" Text="{x:Bind Type, Mode=OneWay}" />
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <Button
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Center"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            Click="OnEditRelationClick"
+                                                            Content="编辑"
+                                                            CornerRadius="5"
+                                                            FontSize="10.5"
+                                                            Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                                            MinHeight="0"
+                                                            Padding="7,1" />
+                                                    </Grid>
                                                     <TextBlock
                                                         FontSize="11.5"
                                                         Foreground="{ThemeResource WenshuInkSecondaryBrush}"
@@ -210,6 +230,7 @@
                                 </ItemsControl>
                             </StackPanel>
                         </ScrollViewer>
+                        </Grid>
                     </Grid>
 
                     <Button

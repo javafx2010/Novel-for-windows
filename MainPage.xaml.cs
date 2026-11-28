@@ -83,12 +83,48 @@ namespace Novel
         private void OnItalic(object sender, RoutedEventArgs e) => Editor?.ToggleItalic();
         private void OnUnderline(object sender, RoutedEventArgs e) => Editor?.ToggleUnderline();
 
-        private void OnBlockChanged(object sender, SelectionChangedEventArgs e)
+        // ———— 菜单栏命令 ————
+
+        private void OnSave(object sender, RoutedEventArgs e) => ViewModel.SaveProjectCommand.Execute(null);
+        private void OnOpen(object sender, RoutedEventArgs e) => ViewModel.OpenProjectCommand.Execute(null);
+        private void OnInsertQuote(object sender, RoutedEventArgs e) => Editor?.ApplyBlock("quote");
+        private void OnInsertSeparator(object sender, RoutedEventArgs e) => Editor?.InsertSeparator();
+
+        private void OnFormatBlock(object sender, RoutedEventArgs e)
         {
-            if (ViewFrame is null) return; // InitializeComponent 期间的初始选中不处理
-            if (Editor is null) return;
-            var tag = ((sender as ComboBox)?.SelectedItem as ComboBoxItem)?.Tag as string;
-            if (tag is not null) Editor.ApplyBlock(tag);
+            if ((sender as FrameworkElement)?.Tag is string tag) Editor?.ApplyBlock(tag);
+        }
+
+        private async void OnAbout(object sender, RoutedEventArgs e)
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "关于墨匠",
+                PrimaryButtonText = "关闭",
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "墨匠 · 小说创作台\n\n面向长篇小说的结构化写作工作台：章节编辑、大纲视图、故事时间线、全文检索、人物关系图谱与资源池。\n\n自动保存已开启，每 30 秒静默保存一次；也可随时按 Ctrl+S 手动保存。",
+                },
+            };
+            await dialog.ShowAsync();
+        }
+
+        private async void OnShowHistory(object sender, RoutedEventArgs e)
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "历史版本",
+                PrimaryButtonText = "关闭",
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new TextBlock
+                {
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = "应用每 30 秒自动保存一次，每次保存都是一个可回退的存档点；如需回到较早版本，可定期用「文件 → 另存」保留阶段性书稿。",
+                },
+            };
+            await dialog.ShowAsync();
         }
 
         private void OnExport(object sender, RoutedEventArgs e) =>
@@ -108,7 +144,7 @@ namespace Novel
         {
             LeftPanel.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
             RightPanel.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
-            ToolbarRow.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
+            MenuBarRow.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void OnToggleTheme(object sender, RoutedEventArgs e)

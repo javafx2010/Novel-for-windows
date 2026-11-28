@@ -42,6 +42,15 @@
             Orientation="Horizontal"
             Padding="0,10,0,4"
             Spacing="2">
+            <Button Click="OnBold" Style="{StaticResource WenshuToolbarButtonStyle}" ToolTipService.ToolTip="加粗 (Ctrl+B)">
+                <TextBlock FontWeight="Bold" Text="B" />
+            </Button>
+            <Button Click="OnItalic" Style="{StaticResource WenshuToolbarButtonStyle}" ToolTipService.ToolTip="斜体 (Ctrl+I)">
+                <TextBlock FontStyle="Italic" Text="I" />
+            </Button>
+            <Button Click="OnUnderline" Style="{StaticResource WenshuToolbarButtonStyle}" ToolTipService.ToolTip="下划线 (Ctrl+U)">
+                <TextBlock Text="U" />
+            </Button>
             <Button Click="OnQuote" Style="{StaticResource WenshuToolbarButtonStyle}" ToolTipService.ToolTip="引用">
                 <FontIcon FontSize="14" Glyph="&#xE8AF;" />
             </Button>

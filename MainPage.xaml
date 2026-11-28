@@ -33,6 +33,20 @@
             <Setter Property="FontSize" Value="12" />
         </Style>
 
+        <!-- 菜单栏文字项 -->
+        <Style x:Key="WenshuMenuBarItem" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
+            <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
+        </Style>
+
         <!-- 左树章节项 -->
         <Style x:Key="WenshuTreeItem" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
             <Setter Property="Background" Value="Transparent" />
@@ -66,93 +80,132 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- ———————— 工具栏 ———————— -->
+        <!-- ———————— 菜单栏 ———————— -->
         <Grid
-            x:Name="ToolbarRow"
-            Height="44"
+            x:Name="MenuBarRow"
+            Height="36"
             Padding="10,0"
-            ColumnSpacing="2"
             BorderBrush="{ThemeResource WenshuStrokeBrush}"
             BorderThickness="0,0,0,1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Orientation="Horizontal" Spacing="2">
-                <Button Click="OnNewChapter" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="新建章节">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE710;" />
-                        <TextBlock Text="新建章节" />
-                    </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="0">
+                <Button Content="文件" Style="{StaticResource WenshuMenuBarItem}">
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="OnNewChapter" Text="新建章节">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE710;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Click="OnSave" Text="保存 (Ctrl+S)">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74E;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Click="OnOpen" Text="打开项目文件">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8E5;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Click="OnExport" Text="导出为 TXT / DOCX / EPUB">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE898;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </Button.Flyout>
                 </Button>
-                <Button Command="{x:Bind ViewModel.SaveProjectCommand, Mode=OneWay}" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="保存 (Ctrl+S)">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE74E;" />
-                        <TextBlock Text="保存" />
-                    </StackPanel>
+                <Button Content="编辑" Style="{StaticResource WenshuMenuBarItem}">
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="OnUndo" Text="撤销 (Ctrl+Z)" />
+                            <MenuFlyoutItem Click="OnRedo" Text="重做 (Ctrl+Y)" />
+                        </MenuFlyout>
+                    </Button.Flyout>
                 </Button>
-                <Button Command="{x:Bind ViewModel.OpenProjectCommand, Mode=OneWay}" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="打开项目文件">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE8E5;" />
-                        <TextBlock Text="打开" />
-                    </StackPanel>
+                <Button Content="查看" Style="{StaticResource WenshuMenuBarItem}">
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="OnToggleFocus" Text="专注模式" />
+                            <MenuFlyoutItem Click="OnToggleTheme" Text="夜间模式" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button Content="插入" Style="{StaticResource WenshuMenuBarItem}">
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="OnInsertQuote" Text="引用" />
+                            <MenuFlyoutItem Click="OnInsertSeparator" Text="分隔线" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button Content="格式" Style="{StaticResource WenshuMenuBarItem}">
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="OnFormatBlock" Tag="p" Text="正文" />
+                            <MenuFlyoutItem Click="OnFormatBlock" Tag="h1" Text="标题 1" />
+                            <MenuFlyoutItem Click="OnFormatBlock" Tag="h2" Text="标题 2" />
+                            <MenuFlyoutItem Click="OnFormatBlock" Tag="quote" Text="引用" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Click="OnBold" Text="加粗 (Ctrl+B)" />
+                            <MenuFlyoutItem Click="OnItalic" Text="斜体 (Ctrl+I)" />
+                            <MenuFlyoutItem Click="OnUnderline" Text="下划线 (Ctrl+U)" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button Content="工具" Style="{StaticResource WenshuMenuBarItem}">
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="OnShowStats" Text="字数统计" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
+                <Button Content="帮助" Style="{StaticResource WenshuMenuBarItem}">
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="OnAbout" Text="关于墨匠" />
+                        </MenuFlyout>
+                    </Button.Flyout>
                 </Button>
             </StackPanel>
 
-            <Border Grid.Column="1" Width="1" Height="22" Margin="8,0" Background="{ThemeResource WenshuStrokeBrush}" />
-
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
-                <Button Click="OnUndo" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="撤销 (Ctrl+Z)">
-                    <FontIcon FontSize="14" Glyph="&#xE7A7;" />
+            <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                <Button
+                    x:Name="FocusBtn"
+                    Click="OnToggleFocus"
+                    Style="{StaticResource WenshuToolbarQuiet}"
+                    ToolTipService.ToolTip="专注模式">
+                    <FontIcon FontSize="14" Glyph="&#xE740;" />
                 </Button>
-                <Button Click="OnRedo" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="重做 (Ctrl+Y)">
-                    <FontIcon FontSize="14" Glyph="&#xE7A6;" />
+                <Button
+                    x:Name="ThemeBtn"
+                    Click="OnToggleTheme"
+                    Style="{StaticResource WenshuToolbarQuiet}"
+                    ToolTipService.ToolTip="夜间模式">
+                    <FontIcon FontSize="14" Glyph="&#xE708;" />
                 </Button>
-                <ComboBox
-                    x:Name="BlockSelect"
-                    Width="96"
-                    Height="30"
-                    Margin="4,0"
-                    FontSize="12.5"
-                    SelectionChanged="OnBlockChanged"
-                    SelectedIndex="0">
-                    <ComboBoxItem Content="正文" Tag="p" />
-                    <ComboBoxItem Content="标题 1" Tag="h1" />
-                    <ComboBoxItem Content="标题 2" Tag="h2" />
-                    <ComboBoxItem Content="引用" Tag="quote" />
-                </ComboBox>
-                <Button Click="OnBold" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="加粗" Content="B" FontWeight="Bold" />
-                <Button Click="OnItalic" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="斜体" Content="I" FontStyle="Italic" />
-                <Button Click="OnUnderline" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="下划线" Content="U" />
-                <Border Width="1" Height="22" Margin="8,0" Background="{ThemeResource WenshuStrokeBrush}" />
-                <Button x:Name="FocusBtn" Click="OnToggleFocus" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="专注模式">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE740;" />
-                        <TextBlock Text="专注" />
-                    </StackPanel>
-                </Button>
-                <Button x:Name="ThemeBtn" Click="OnToggleTheme" Style="{StaticResource WenshuToolbarQuiet}" ToolTipService.ToolTip="夜间模式">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE708;" />
-                        <TextBlock Text="夜间" />
-                    </StackPanel>
-                </Button>
-            </StackPanel>
-
-            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
                 <Button
                     Click="OnExport"
                     Foreground="{ThemeResource WenshuAccentBrush}"
                     Style="{StaticResource WenshuToolbarQuiet}"
-                    ToolTipService.ToolTip="导出为 TXT">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <FontIcon FontSize="14" Glyph="&#xE898;" />
-                        <TextBlock Text="导出" />
-                    </StackPanel>
+                    ToolTipService.ToolTip="导出为 TXT / DOCX / EPUB">
+                    <FontIcon FontSize="14" Glyph="&#xE898;" />
                 </Button>
+                <Border Width="1" Height="18" Margin="8,0" Background="{ThemeResource WenshuStrokeBrush}" />
+                <StackPanel Margin="0,0,4,0" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
+                    <Ellipse Width="7" Height="7" Fill="{ThemeResource WenshuSuccessBrush}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontSize="11"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        Text="自动保存已开启 · 每 30 秒" />
+                </StackPanel>
             </StackPanel>
         </Grid>
 
@@ -379,7 +432,7 @@
                         <Button Click="OnSideClick" Style="{StaticResource WenshuToolbarQuiet}" Tag="chars" CornerRadius="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,10">
                             <StackPanel Height="40" Orientation="Horizontal" Spacing="5">
                                 <FontIcon FontSize="13" Glyph="&#xE77B;" />
-                                <TextBlock VerticalAlignment="Center" Text="角色" />
+                                <TextBlock VerticalAlignment="Center" Text="本章" />
                             </StackPanel>
                         </Button>
                         <Button Grid.Column="1" Click="OnSideClick" Style="{StaticResource WenshuToolbarQuiet}" Tag="world" CornerRadius="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,10">
@@ -723,15 +776,30 @@
                     Foreground="{ThemeResource WenshuAccentBrush}"
                     Text="{x:Bind ViewModel.TtsStatus, Mode=OneWay}" />
             </StackPanel>
-            <Button
-                Grid.Column="4"
-                Background="Transparent"
-                BorderThickness="0"
-                Click="OnShowStats"
-                Content="统计"
-                FontSize="11.5"
-                Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                Padding="7,2" />
+            <StackPanel Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                <Button
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="OnShowStats"
+                    Content="统计"
+                    FontSize="11.5"
+                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                    Padding="7,2" />
+                <Button
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Click="OnShowHistory"
+                    Content="历史版本"
+                    FontSize="11.5"
+                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                    Padding="7,2" />
+                <TextBlock
+                    Margin="6,0,2,0"
+                    VerticalAlignment="Center"
+                    FontSize="11.5"
+                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                    Text="100%" />
+            </StackPanel>
         </Grid>
     </Grid>
 </Page>

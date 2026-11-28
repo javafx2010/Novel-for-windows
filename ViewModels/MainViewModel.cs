@@ -225,6 +225,29 @@ namespace Novel.ViewModels
             Services.TtsService.Instance.SegmentStarted += OnTtsSegmentStarted;
             Services.TtsService.Instance.Stopped += OnTtsStopped;
             _ = Services.TtsService.Instance.WarmupAsync();
+
+            // 自动保存：每 30 秒，有未保存修改时静默保存
+            _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _autoSaveTimer.Tick += async (_, _) => await AutoSaveAsync();
+            _autoSaveTimer.Start();
+        }
+
+        private DispatcherTimer? _autoSaveTimer;
+        private bool _autoSaving;
+
+        private async Task AutoSaveAsync()
+        {
+            if (_autoSaving || SaveStatus != "未保存") return;
+            _autoSaving = true;
+            try
+            {
+                await SaveProjectAsync();
+            }
+            catch { /* 自动保存失败不打断写作，状态栏保持提示 */ }
+            finally
+            {
+                _autoSaving = false;
+            }
         }
 
         private void OnTtsProgress(int index, int total, bool paused)
@@ -1202,6 +1225,101 @@ namespace Novel.ViewModels
             var index = Relationships.IndexOf(relation);
             Relationships.Remove(relation);
             if (ActiveRelationIndex == index) ActiveRelationIndex = -1;
+            SaveStatus = "未保存";
+        }
+
+        /// <summary>在独立编辑窗口中修改既有关系（人物 / 类型 / 颜色 / 备注，可删除）。</summary>
+        [RelayCommand]
+        private async Task EditRelationAsync(Relationship? relation)
+        {
+            if (relation is null) return;
+            var comboA = new ComboBox
+            {
+                Header = "人物 A",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                DisplayMemberPath = "Name",
+                ItemsSource = Characters,
+                SelectedItem = Characters.FirstOrDefault(c => c.Id == relation.FromId),
+            };
+            var comboB = new ComboBox
+            {
+                Header = "人物 B",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                DisplayMemberPath = "Name",
+                ItemsSource = Characters,
+                SelectedItem = Characters.FirstOrDefault(c => c.Id == relation.ToId),
+            };
+            var name = new TextBox { Text = relation.Name, PlaceholderText = "关系名称，如：青梅竹马、结拜兄弟" };
+            var type = new ComboBox
+            {
+                Header = "关系类型",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                ItemsSource = RelationTypes,
+                SelectedItem = RelationTypes.Contains(relation.Type) ? relation.Type : RelationTypes.Last(),
+            };
+            var palette = BuildPalette(relation.Color, out var _);
+            var desc = new TextBox
+            {
+                Text = relation.Description,
+                PlaceholderText = "这条关系背后的故事、秘密或发展走向…",
+                AcceptsReturn = true,
+                Height = 90,
+                TextWrapping = TextWrapping.Wrap,
+            };
+            var panel = new StackPanel { Spacing = 12 };
+            panel.Children.Add(comboA);
+            panel.Children.Add(comboB);
+            panel.Children.Add(name);
+            panel.Children.Add(type);
+            panel.Children.Add(new TextBlock { Text = "关系颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(palette);
+            panel.Children.Add(desc);
+
+            var dialog = new ContentDialog
+            {
+                Title = "编辑人物关系",
+                PrimaryButtonText = "保存关系",
+                SecondaryButtonText = "删除关系",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = panel,
+            };
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Secondary)
+            {
+                DeleteRelation(relation);
+                return;
+            }
+            if (result != ContentDialogResult.Primary) return;
+
+            if (comboA.SelectedItem is not Character a || comboB.SelectedItem is not Character b)
+            {
+                SaveStatus = "请选择关系双方的人物";
+                return;
+            }
+            if (a.Id == b.Id)
+            {
+                SaveStatus = "关系的两端不能是同一个人物";
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(name.Text))
+            {
+                SaveStatus = "请填写关系名称";
+                return;
+            }
+
+            relation.FromId = a.Id;
+            relation.ToId = b.Id;
+            relation.Name = name.Text.Trim();
+            relation.Type = type.SelectedItem as string ?? relation.Type;
+            relation.Description = desc.Text.Trim();
+            relation.Color = palette.Children.OfType<Button>()
+                .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? relation.Color;
+            relation.EndpointsText = $"{a.Name} ⇄ {b.Name}";
+
+            ActiveRelationIndex = Relationships.IndexOf(relation);
+            RefreshRelScope();
             SaveStatus = "未保存";
         }
 

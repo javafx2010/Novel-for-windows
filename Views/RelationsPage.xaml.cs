@@ -147,13 +147,13 @@ namespace Novel.Views
             }
         }
 
-        /// <summary>同步副标题、列表显隐与空状态。</summary>
+        /// <summary>同步副标题、图例、列表显隐与空状态。</summary>
         private void UpdateListState()
         {
             var isEvent = IsEventMode;
             var baseText = isEvent
                 ? "方形节点为事件，圆形节点为人物，连线表示「该事件涉及该人物」· 点击节点或右侧条目高亮"
-                : "拖动节点可调整布局 · 点击右侧条目可在图中定位与高亮 · 连线颜色对应关系类型";
+                : "拖动节点可调整布局 · 点击右侧条目可在图中定位与高亮 · 「编辑」在独立窗口中修改关系";
             var scope = ViewModel.RelFilterLabel;
             RelSub.Text = scope == "全部范围"
                 ? baseText
@@ -167,6 +167,62 @@ namespace Novel.Views
             EventsEmpty.Visibility = isEvent && ViewModel.FilteredTimelineEvents.Count == 0
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+
+            BuildLegend(isEvent);
+        }
+
+        /// <summary>图例：人物模式显示关系类型色板，事件模式显示图形说明。</summary>
+        private void BuildLegend(bool isEvent)
+        {
+            RelLegend.Children.Clear();
+            if (!isEvent)
+            {
+                foreach (var type in ViewModel.RelationTypes)
+                {
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                    row.Children.Add(new Ellipse
+                    {
+                        Width = 8,
+                        Height = 8,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Fill = new SolidColorBrush(HexColor(MainViewModel.TypeColor(type), Color.FromArgb(255, 91, 91, 214))),
+                    });
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = type,
+                        FontSize = 10.5,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(InkTertiary),
+                    });
+                    RelLegend.Children.Add(row);
+                }
+            }
+            else
+            {
+                var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+                line.Children.Add(new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center, Fill = new SolidColorBrush(GColors.Gray) });
+                line.Children.Add(new TextBlock
+                {
+                    Text = "连线颜色 = 事件主题色",
+                    FontSize = 10.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(InkTertiary),
+                });
+                RelLegend.Children.Add(line);
+                RelLegend.Children.Add(new TextBlock
+                {
+                    Text = "方形 = 事件 · 圆形 = 人物",
+                    FontSize = 10.5,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(InkTertiary),
+                });
+            }
+        }
+
+        private void OnEditRelationClick(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is Relationship relation)
+                ViewModel.EditRelationCommand.Execute(relation);
         }
 
         // ———————————————————— 绘图 ————————————————————

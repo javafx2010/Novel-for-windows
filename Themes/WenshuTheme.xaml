@@ -19,9 +19,9 @@
             <Color x:Key="WenshuInkTertiaryColor">#FF9AA1AD</Color>
             <Color x:Key="WenshuStrokeColor">#FFE3E6EC</Color>
             <Color x:Key="WenshuStrokeStrongColor">#FFD3D7E0</Color>
-            <Color x:Key="WenshuAccentColor">#FF5B5BD6</Color>
-            <Color x:Key="WenshuAccentHoverColor">#FF4A4AC4</Color>
-            <Color x:Key="WenshuAccentSoftColor">#FFEEF0FF</Color>
+            <Color x:Key="WenshuAccentColor">#FF007AFF</Color>
+            <Color x:Key="WenshuAccentHoverColor">#FF0067D6</Color>
+            <Color x:Key="WenshuAccentSoftColor">#FFE1EFFF</Color>
             <Color x:Key="WenshuDangerColor">#FFE5484D</Color>
             <Color x:Key="WenshuSuccessColor">#FF2E9E6B</Color>
             <Color x:Key="WenshuWarningColor">#FFD98A2B</Color>
@@ -103,9 +103,9 @@
             <Color x:Key="WenshuInkTertiaryColor">#FF6B7280</Color>
             <Color x:Key="WenshuStrokeColor">#FF33353D</Color>
             <Color x:Key="WenshuStrokeStrongColor">#FF3E404A</Color>
-            <Color x:Key="WenshuAccentColor">#FF8B8BF0</Color>
-            <Color x:Key="WenshuAccentHoverColor">#FF9D9DF5</Color>
-            <Color x:Key="WenshuAccentSoftColor">#FF2C2D45</Color>
+            <Color x:Key="WenshuAccentColor">#FF0A84FF</Color>
+            <Color x:Key="WenshuAccentHoverColor">#FF409CFF</Color>
+            <Color x:Key="WenshuAccentSoftColor">#FF332E52</Color>
             <Color x:Key="WenshuDangerColor">#FFE5484D</Color>
             <Color x:Key="WenshuSuccessColor">#FF4CC38A</Color>
             <Color x:Key="WenshuWarningColor">#FFE0A458</Color>

@@ -139,13 +139,15 @@ namespace Novel.Views
 
         private void OnQuote(object sender, RoutedEventArgs e) => ApplyBlock("quote");
 
-        private void OnSeparator(object sender, RoutedEventArgs e)
+        public void InsertSeparator()
         {
             var selection = Editor.Document.Selection;
             if (selection is null) return;
             selection.Text = "\r—— * * * ——\r";
             Editor.Focus(FocusState.Programmatic);
         }
+
+        private void OnSeparator(object sender, RoutedEventArgs e) => InsertSeparator();
 
         private void OnClearFormat(object sender, RoutedEventArgs e)
         {
