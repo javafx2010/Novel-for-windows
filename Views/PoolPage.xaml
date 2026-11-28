@@ -16,6 +16,7 @@
         <conv:AvatarGlyphConverter x:Key="AvatarGlyph" />
         <conv:AvatarToVisibilityConverter x:Key="HasAvatar" />
         <conv:AvatarToVisibilityConverter x:Key="NoAvatar" Invert="True" />
+        <conv:NonEmptyToVisibilityConverter x:Key="NonEmptyToVis" />
         <Style x:Key="PoolCard" TargetType="Border">
             <Setter Property="Background" Value="{ThemeResource WenshuCardBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
@@ -90,6 +91,14 @@
                         <TextBlock Text="事件池" />
                         <TextBlock FontSize="11" Opacity="0.75">
                             <Run Text="{x:Bind ViewModel.TimelineEvents.Count, Mode=OneWay}" />
+                        </TextBlock>
+                    </StackPanel>
+                </Button>
+                <Button Click="OnPoolTabClick" Style="{StaticResource MiniAccentBtn}" Tag="scenes">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="场景池" />
+                        <TextBlock FontSize="11" Opacity="0.75">
+                            <Run Text="{x:Bind ViewModel.Scenes.Count, Mode=OneWay}" />
                         </TextBlock>
                     </StackPanel>
                 </Button>
@@ -180,6 +189,143 @@
                                         FontSize="11"
                                         Foreground="{ThemeResource WenshuInkTertiaryBrush}"
                                         Text="{x:Bind StatsText, Mode=OneWay}" />
+                                    <ItemsControl ItemsSource="{x:Bind EventChips, Mode=OneWay}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="m:PoolChip">
+                                                <Button
+                                                    Click="OnEventChip"
+                                                    Content="{x:Bind Label, Mode=OneWay}"
+                                                    Style="{StaticResource ChipBtn}"
+                                                    Tag="{x:Bind Id, Mode=OneWay}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{x:Bind ChapterChips, Mode=OneWay}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="m:PoolChip">
+                                                <Button
+                                                    Click="OnChapterChip"
+                                                    Content="{x:Bind Label, Mode=OneWay}"
+                                                    Style="{StaticResource ChipBtn}"
+                                                    Tag="{x:Bind Id, Mode=OneWay}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- 场景池 -->
+                <ItemsControl
+                    x:Name="ScenePool"
+                    ItemsSource="{x:Bind ViewModel.Scenes, Mode=OneWay}"
+                    Visibility="Collapsed">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Horizontal" ItemWidth="380" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="m:Scene">
+                            <Border Style="{StaticResource PoolCard}">
+                                <StackPanel Spacing="8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="4">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Border
+                                                    Width="36"
+                                                    Height="36"
+                                                    Background="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexToBrush}}"
+                                                    CornerRadius="18">
+                                                    <TextBlock
+                                                        FontSize="16"
+                                                        Foreground="White"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        Text="{x:Bind Emoji, Mode=OneWay}"
+                                                        Visibility="{x:Bind Emoji, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}" />
+                                                </Border>
+                                                <Border
+                                                    VerticalAlignment="Center"
+                                                    Padding="8,2"
+                                                    Background="{ThemeResource WenshuPaneBrush}"
+                                                    BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="9">
+                                                    <TextBlock
+                                                        FontSize="11"
+                                                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                                        Text="{x:Bind SType, Mode=OneWay}" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock FontSize="14.5" FontWeight="Bold" Foreground="{ThemeResource WenshuInkBrush}" Text="{x:Bind Name, Mode=OneWay}" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                                            <Button Click="OnSceneDesign" Style="{StaticResource MiniAccentBtn}" Content="设计" />
+                                            <Button Click="OnSceneBgm" Style="{StaticResource MiniAccentBtn}" Content="▶ BGM" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock
+                                        FontSize="12"
+                                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                        LineHeight="18"
+                                        MaxLines="3"
+                                        Text="{x:Bind Description, Mode=OneWay}"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource WenshuInkTertiaryBrush}" Text="{x:Bind SceneMeta, Mode=OneWay}" />
+                                    <TextBlock FontSize="11" Foreground="{ThemeResource WenshuInkTertiaryBrush}" Text="{x:Bind StatsText, Mode=OneWay}" />
+                                    <ItemsControl ItemsSource="{x:Bind TagList, Mode=OneWay}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <Border
+                                                    Padding="8,2"
+                                                    Background="{ThemeResource WenshuPaneBrush}"
+                                                    BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="9">
+                                                    <TextBlock FontSize="11" Foreground="{ThemeResource WenshuInkSecondaryBrush}" Text="{x:Bind}" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <ItemsControl ItemsSource="{x:Bind CharChips, Mode=OneWay}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="m:PoolChip">
+                                                <Button
+                                                    Click="OnCharChip"
+                                                    Content="{x:Bind Label, Mode=OneWay}"
+                                                    Style="{StaticResource ChipBtn}"
+                                                    Tag="{x:Bind Id, Mode=OneWay}" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                     <ItemsControl ItemsSource="{x:Bind EventChips, Mode=OneWay}">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
@@ -322,14 +468,22 @@
                 <!-- 新建卡片 -->
                 <StackPanel Orientation="Horizontal" Spacing="14">
                     <Button
+                        x:Name="AddCharacterBtn"
                         Click="OnAddCharacter"
                         Style="{StaticResource PoolAddBtn}">
                         <TextBlock FontSize="13" Foreground="{ThemeResource WenshuAccentBrush}" Text="+ 新建角色" />
                     </Button>
                     <Button
+                        x:Name="AddEventBtn"
                         Click="OnAddEvent"
                         Style="{StaticResource PoolAddBtn}">
                         <TextBlock FontSize="13" Foreground="{ThemeResource WenshuAccentBrush}" Text="+ 新建事件" />
+                    </Button>
+                    <Button
+                        x:Name="AddSceneBtn"
+                        Click="OnAddScene"
+                        Style="{StaticResource PoolAddBtn}">
+                        <TextBlock FontSize="13" Foreground="{ThemeResource WenshuAccentBrush}" Text="+ 新建场景" />
                     </Button>
                 </StackPanel>
             </StackPanel>

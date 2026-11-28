@@ -30,9 +30,13 @@ namespace Novel.Views
 
         private void UpdatePoolVisibility()
         {
-            var isChars = ViewModel.PoolView != "events";
-            CharPool.Visibility = isChars ? Visibility.Visible : Visibility.Collapsed;
-            EventPool.Visibility = isChars ? Visibility.Collapsed : Visibility.Visible;
+            var view = ViewModel.PoolView;
+            CharPool.Visibility = view == "chars" ? Visibility.Visible : Visibility.Collapsed;
+            EventPool.Visibility = view == "events" ? Visibility.Visible : Visibility.Collapsed;
+            ScenePool.Visibility = view == "scenes" ? Visibility.Visible : Visibility.Collapsed;
+            AddCharacterBtn.Visibility = view == "chars" ? Visibility.Visible : Visibility.Collapsed;
+            AddEventBtn.Visibility = view == "events" ? Visibility.Visible : Visibility.Collapsed;
+            AddSceneBtn.Visibility = view == "scenes" ? Visibility.Visible : Visibility.Collapsed;
         }
 
         // ———— 跳转 ————
@@ -102,5 +106,24 @@ namespace Novel.Views
 
         private void OnAddEvent(object sender, RoutedEventArgs e)
             => ViewModel.AddEventCommand.Execute(null);
+
+        private void OnSceneDesign(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is Scene scene)
+            {
+                ViewModel.EditSceneCommand.Execute(scene);
+            }
+        }
+
+        private void OnSceneBgm(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is Scene scene)
+            {
+                ViewModel.TrySceneBgmCommand.Execute(scene);
+            }
+        }
+
+        private void OnAddScene(object sender, RoutedEventArgs e)
+            => ViewModel.AddSceneCommand.Execute(null);
     }
 }

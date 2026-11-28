@@ -29,6 +29,13 @@ namespace Novel.ViewModels
         public string WordsText { get; init; } = "";
     }
 
+    /// <summary>时间线按分卷分组（分组头 + 事件卡网格）。</summary>
+    public sealed class TimelineGroupNode
+    {
+        public required string Title { get; init; }
+        public required ObservableCollection<TimelineEvent> Events { get; init; }
+    }
+
     /// <summary>应用主视图模型：书稿结构、章节流、字数目标、检索与保存。</summary>
     public partial class MainViewModel : ObservableObject
     {
@@ -40,6 +47,7 @@ namespace Novel.ViewModels
         public ObservableCollection<WorldTerm> WorldTerms { get; private set; } = new();
         public ObservableCollection<Note> Notes { get; private set; } = new();
         public ObservableCollection<TimelineEvent> TimelineEvents { get; private set; } = new();
+        public ObservableCollection<Scene> Scenes { get; private set; } = new();
         public ObservableCollection<VolumeNode> TreeNodes { get; private set; } = new();
         public ObservableCollection<SearchResult> SearchResults { get; private set; } = new();
 
@@ -52,12 +60,13 @@ namespace Novel.ViewModels
         public ObservableCollection<string> PovOptions { get; private set; } = new();
 
         [ObservableProperty] private Chapter? _currentChapter;
-        [ObservableProperty] private string _currentViewKey = "editor";
+        [ObservableProperty] private string _currentViewKey = "track";
         [ObservableProperty] private string _sideTab = "chars";
         [ObservableProperty] private string _treeFilterText = "";
         [ObservableProperty] private string _searchInput = "";
         [ObservableProperty] private string _saveStatus = "就绪";
         [ObservableProperty] private string _ttsStatus = "朗读就绪";
+        [ObservableProperty] private string _bgmStatus = "";
         [ObservableProperty] private bool _ttsActive;
         [ObservableProperty] private bool _ttsPaused;
         [ObservableProperty] private int _activeRelationIndex = -1;
@@ -160,16 +169,22 @@ namespace Novel.ViewModels
         /// <summary>仅当前章节关联的事件。</summary>
         public ObservableCollection<TimelineEvent> ChapterEvents { get; } = new();
 
+        /// <summary>仅当前章节出现的场景。</summary>
+        public ObservableCollection<Scene> ChapterScenes { get; } = new();
+
         public string ChapterCharsHeader => $"本章出场人物 · {ChapterCharacters.Count}";
         public string ChapterEventsHeader => $"本章关联事件 · {ChapterEvents.Count}";
+        public string ChapterScenesHeader => $"本章场景 · {ChapterScenes.Count}";
         public bool NoChapterCharacters => ChapterCharacters.Count == 0;
         public bool NoChapterEvents => ChapterEvents.Count == 0;
+        public bool NoChapterScenes => ChapterScenes.Count == 0;
 
-        /// <summary>按当前章节重算右侧栏两个分区。</summary>
+        /// <summary>按当前章节重算右侧栏三个分区。</summary>
         public void RefreshChapterSide()
         {
             ChapterCharacters.Clear();
             ChapterEvents.Clear();
+            ChapterScenes.Clear();
             if (CurrentChapter is { } chapter)
             {
                 var ids = new HashSet<Guid> { chapter.Id };
@@ -181,11 +196,17 @@ namespace Novel.ViewModels
                 {
                     if (EventInScope(e, ids)) ChapterEvents.Add(e);
                 }
+                foreach (var s in Scenes)
+                {
+                    if (s.ChapterIds.Contains(chapter.Id)) ChapterScenes.Add(s);
+                }
             }
             OnPropertyChanged(nameof(ChapterCharsHeader));
             OnPropertyChanged(nameof(ChapterEventsHeader));
+            OnPropertyChanged(nameof(ChapterScenesHeader));
             OnPropertyChanged(nameof(NoChapterCharacters));
             OnPropertyChanged(nameof(NoChapterEvents));
+            OnPropertyChanged(nameof(NoChapterScenes));
         }
 
         public string CurrentFilePath { get; private set; } = "";
@@ -213,7 +234,8 @@ namespace Novel.ViewModels
                 var chapter = Volumes.SelectMany(v => v.Chapters).FirstOrDefault(c => c.Id == chapterId);
                 if (chapter is not null) CurrentChapter = chapter;
             }
-            CurrentViewKey = prefs.LastViewKey;
+            // 旧偏好可能残留已移除的「章节编辑」视图，统一落到轨道设计
+            CurrentViewKey = prefs.LastViewKey == "editor" ? "track" : prefs.LastViewKey;
 
             // 角色 / 事件增删后同步刷新「本章」分区
             Characters.CollectionChanged += (_, _) => RefreshChapterSide();
@@ -225,6 +247,14 @@ namespace Novel.ViewModels
             Services.TtsService.Instance.SegmentStarted += OnTtsSegmentStarted;
             Services.TtsService.Instance.Stopped += OnTtsStopped;
             _ = Services.TtsService.Instance.WarmupAsync();
+
+            // 场景 BGM 播放状态
+            Services.BgmService.Instance.Started += name =>
+                RunOnUi(() => BgmStatus = Services.BgmService.Instance.IsPlaying
+                    ? $"♪ BGM 播放中 · {name}"
+                    : name);
+            Services.BgmService.Instance.Stopped += () =>
+                RunOnUi(() => BgmStatus = "BGM 已停止");
 
             // 自动保存：每 30 秒，有未保存修改时静默保存
             _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
@@ -386,11 +416,12 @@ namespace Novel.ViewModels
 
         public string ViewTitle => CurrentViewKey switch
         {
+            "track" => "轨道设计",
             "outline" => "大纲视图",
             "timeline" => "故事时间线",
             "search" => "全文检索",
             "relations" => "人物关系",
-            _ => "章节编辑",
+            _ => "轨道设计",
         };
 
         // ———————————————————— 项目装载 ————————————————————
@@ -421,6 +452,8 @@ namespace Novel.ViewModels
             foreach (var t in project.WorldTerms) WorldTerms.Add(t);
             Notes.Clear();
             foreach (var n in project.Notes) Notes.Add(n);
+            Scenes.Clear();
+            foreach (var s in project.Scenes) Scenes.Add(s);
             TimelineEvents.Clear();
             var chapterTitles = project.Volumes
                 .SelectMany(v => v.Chapters)
@@ -472,12 +505,13 @@ namespace Novel.ViewModels
             Project.WorldTerms = WorldTerms.ToList();
             Project.Notes = Notes.ToList();
             Project.TimelineEvents = TimelineEvents.ToList();
+            Project.Scenes = Scenes.ToList();
             Project.TodayBase = TodayWords;
             Project.TodayDate = DateTime.Now.ToString("yyyy-MM-dd");
             return Project;
         }
 
-        private void RebuildTree()
+        public void RebuildTree()
         {
             var kw = TreeFilterText?.Trim() ?? "";
             TreeNodes.Clear();
@@ -511,7 +545,7 @@ namespace Novel.ViewModels
         {
             if (chapter is null) return;
             CurrentChapter = chapter;
-            CurrentViewKey = "editor";
+            CurrentViewKey = "track";
             PersistPrefs();
         }
 
@@ -587,9 +621,61 @@ namespace Novel.ViewModels
                     .Select(id => new PoolChip(id, chapterTitles[id]))
                     .ToList();
             }
+            foreach (var scene in Scenes)
+            {
+                var chapterCount = scene.ChapterIds.Count;
+                var charCount = scene.CharIds.Count;
+                var eventCount = scene.EventIds.Count;
+                var bgmName = BgmCatalog.Find(scene.BgmId)?.Name;
+                scene.StatsText = $"关联 {chapterCount} 章 · {charCount} 位角色 · {eventCount} 个事件"
+                    + (bgmName is null ? "" : $" · BGM《{bgmName}》");
+                scene.ChapterChips = scene.ChapterIds
+                    .Where(chapterTitles.ContainsKey)
+                    .Select(id => new PoolChip(id, chapterTitles[id]))
+                    .ToList();
+                scene.CharChips = scene.CharIds
+                    .Where(id => Characters.Any(c => c.Id == id))
+                    .Select(id => new PoolChip(id, Characters.First(c => c.Id == id).Name))
+                    .ToList();
+                scene.EventChips = TimelineEvents
+                    .Where(ev => scene.EventIds.Contains(ev.Id))
+                    .Select(ev => new PoolChip(ev.Id, ev.DisplayTitle))
+                    .ToList();
+            }
+
             OnPropertyChanged(nameof(TimelineEvents));
+            RebuildTimelineGroups();
             RefreshRelScope();
             RefreshChapterSide();
+        }
+
+        /// <summary>时间线按分卷分组的展示集合（含「未归属」孤组）。</summary>
+        public ObservableCollection<TimelineGroupNode> TimelineGroups { get; } = new();
+
+        private void RebuildTimelineGroups()
+        {
+            TimelineGroups.Clear();
+            foreach (var volume in Volumes)
+            {
+                var group = new TimelineGroupNode
+                {
+                    Title = volume.Title,
+                    Events = new ObservableCollection<TimelineEvent>(
+                        TimelineEvents.Where(e => e.VolumeId == volume.Id)),
+                };
+                if (group.Events.Count > 0) TimelineGroups.Add(group);
+            }
+            var orphans = TimelineEvents.Where(e =>
+                e.VolumeId is null || !Volumes.Any(v => v.Id == e.VolumeId)).ToList();
+            if (orphans.Count > 0)
+            {
+                TimelineGroups.Add(new TimelineGroupNode
+                {
+                    Title = "未归属分卷",
+                    Events = new ObservableCollection<TimelineEvent>(orphans),
+                });
+            }
+            OnPropertyChanged(nameof(TimelineGroups));
         }
 
         [RelayCommand]
@@ -629,7 +715,7 @@ namespace Novel.ViewModels
             };
             volume.Chapters.Add(chapter);
             CurrentChapter = chapter;
-            CurrentViewKey = "editor";
+            CurrentViewKey = "track";
             RebuildTree();
             RefreshCounts();
             RefreshRelScope();
@@ -1012,6 +1098,43 @@ namespace Novel.ViewModels
             var tags = new TextBox { PlaceholderText = "标签（逗号分隔）", Text = character.Tags };
             var avatarPicker = BuildAvatarPicker(character.Avatar);
             var palette = BuildPalette(character.Color, out var applyColor);
+            // 配音音色：空 = 自动分配；旁白固定晓伊（不在角色音色池中）
+            var voiceOptions = new List<Services.VoiceCatalog.VoiceOption> { new("", "自动分配") };
+            voiceOptions.AddRange(Services.VoiceCatalog.CharacterVoices);
+            var voiceCombo = new ComboBox
+            {
+                ItemsSource = voiceOptions,
+                DisplayMemberPath = "Label",
+                SelectedValuePath = "Id",
+                SelectedValue = character.Voice,
+                MinWidth = 150,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            var preview = new Button
+            {
+                Content = "试听",
+                Padding = new Thickness(10, 5, 12, 6),
+                MinHeight = 0,
+            };
+            preview.Click += (_, _) =>
+            {
+                var id = voiceCombo.SelectedValue as string;
+                var resolved = string.IsNullOrWhiteSpace(id)
+                    ? Services.VoiceCatalog.ResolveVoice(character)
+                    : id;
+                // 试听会打断当前朗读
+                Services.TtsService.Instance.Play(new[]
+                {
+                    new Services.TtsSegment
+                    {
+                        Text = $"你好，我是{(name.Text.Trim().Length > 0 ? name.Text.Trim() : character.Name)}。",
+                        Voice = resolved,
+                    },
+                });
+            };
+            var voiceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            voiceRow.Children.Add(voiceCombo);
+            voiceRow.Children.Add(preview);
             var panel = new StackPanel { Spacing = 10 };
             panel.Children.Add(name);
             panel.Children.Add(role);
@@ -1021,6 +1144,8 @@ namespace Novel.ViewModels
             panel.Children.Add(avatarPicker);
             panel.Children.Add(new TextBlock { Text = "颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
             panel.Children.Add(palette);
+            panel.Children.Add(new TextBlock { Text = "配音音色（旁白固定晓伊）", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(voiceRow);
 
             var dialog = new ContentDialog
             {
@@ -1039,6 +1164,7 @@ namespace Novel.ViewModels
             character.Tags = tags.Text.Trim();
             character.Avatar = chosenAvatar(avatarPicker);
             character.Color = chosenColor(palette);
+            character.Voice = (voiceCombo.SelectedValue as string ?? "").Trim();
             PovOptions.Remove(character.Name);
             PovOptions.Add(character.Name);
             RefreshPoolRefs();
@@ -1195,6 +1321,242 @@ namespace Novel.ViewModels
             character.ChapterIds = chapterDraft;
             RefreshPoolRefs();
             SaveStatus = "未保存";
+        }
+
+        // ———— 场景池命令 ————
+
+        /// <summary>事件多选 chips（颜色标记），同步 draft。</summary>
+        private StackPanel BuildEventPicker(List<Guid> draft)
+        {
+            var chips = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+            };
+            foreach (var evt in TimelineEvents)
+            {
+                var toggle = new ToggleButton
+                {
+                    Content = evt.DisplayTitle,
+                    Tag = evt.Id,
+                    IsChecked = draft.Contains(evt.Id),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(9, 4, 9, 5),
+                    FontSize = 11.5,
+                    MinHeight = 0,
+                };
+                toggle.Click += (_, _) =>
+                {
+                    if (toggle.Tag is not Guid id) return;
+                    if (draft.Contains(id)) draft.Remove(id); else draft.Add(id);
+                };
+                chips.Children.Add(toggle);
+            }
+            return chips;
+        }
+
+        [RelayCommand]
+        private async Task AddSceneAsync()
+        {
+            var scene = new Scene { Color = Palette[1] };
+            if (await EditSceneDialogAsync(scene, "新建场景") == "saved")
+            {
+                Scenes.Add(scene);
+                RefreshPoolRefs();
+                SaveStatus = "未保存";
+            }
+        }
+
+        [RelayCommand]
+        private async Task EditSceneAsync(Scene? scene)
+        {
+            if (scene is null) return;
+            var result = await EditSceneDialogAsync(scene, $"设计 · {scene.Name}");
+            if (result == "deleted")
+            {
+                Scenes.Remove(scene);
+                // 清理轨道场景带上的引用
+                foreach (var chapter in Volumes.SelectMany(v => v.Chapters))
+                {
+                    chapter.Track?.Scenes.RemoveAll(m => m.RefId == scene.Id);
+                }
+                SaveStatus = "未保存";
+            }
+            else if (result == "saved")
+            {
+                RefreshPoolRefs();
+                SaveStatus = "未保存";
+            }
+        }
+
+        /// <summary>场景设计抽屉（1 基本信息 / 2 环境氛围 / 3 配乐 / 4 关联）。返回 saved / deleted / cancelled。</summary>
+        private async Task<string> EditSceneDialogAsync(Scene scene, string title)
+        {
+            var name = new TextBox { PlaceholderText = "场景名，如：钟楼下的修理铺", Text = scene.Name };
+            var stype = new ComboBox
+            {
+                ItemsSource = Scene.STypes,
+                SelectedItem = Scene.STypes.Contains(scene.SType) ? scene.SType : Scene.STypes[0],
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            var emoji = new TextBox { PlaceholderText = "一个 emoji，如 🏚 ✦ 🌊", Text = scene.Emoji, MaxLength = 4 };
+            var desc = new TextBox
+            {
+                PlaceholderText = "场景描述…",
+                AcceptsReturn = true,
+                Height = 90,
+                TextWrapping = TextWrapping.Wrap,
+                Text = scene.Description,
+            };
+            var time = new TextBox { PlaceholderText = "时间，如：黄昏 / 深夜", Text = scene.Time };
+            var weather = new TextBox { PlaceholderText = "天气，如：小雨 / 雾", Text = scene.Weather };
+            var light = new TextBox { PlaceholderText = "光线，如：暖黄台灯 / 冷白月光", Text = scene.Light };
+            var mood = new TextBox { PlaceholderText = "情绪基调，如：压抑 / 温暖", Text = scene.Mood };
+            var tags = new TextBox { PlaceholderText = "标签（逗号分隔）", Text = scene.Tags };
+            var palette = BuildPalette(scene.Color, out var _);
+
+            var bgmList = new List<object?> { null };
+            foreach (var t in BgmCatalog.Tracks) bgmList.Add(t);
+            var bgm = new ComboBox
+            {
+                Header = "BGM 预设",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                ItemsSource = bgmList,
+                SelectedItem = BgmCatalog.Find(scene.BgmId),
+                DisplayMemberPath = "Name",
+            };
+            var volume = new Slider
+            {
+                Header = "BGM 音量",
+                Minimum = 0,
+                Maximum = 1,
+                StepFrequency = 0.1,
+                Value = scene.BgmVolume,
+            };
+            var loop = new CheckBox { Content = "循环播放", IsChecked = scene.BgmLoop };
+
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(name);
+            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { stype, emoji } });
+            panel.Children.Add(desc);
+            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { time, weather } });
+            panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { light, mood } });
+            panel.Children.Add(tags);
+            panel.Children.Add(new TextBlock { Text = "颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(palette);
+            panel.Children.Add(bgm);
+            panel.Children.Add(volume);
+            panel.Children.Add(loop);
+
+            var chapterDraft = scene.ChapterIds.ToList();
+            var charDraft = scene.CharIds.ToList();
+            var eventDraft = scene.EventIds.ToList();
+
+            var assocPanel = new StackPanel { Spacing = 10 };
+            assocPanel.Children.Add(new TextBlock { Text = "关联章节", FontSize = 12, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            assocPanel.Children.Add(BuildChapterPicker(chapterDraft));
+            assocPanel.Children.Add(new TextBlock { Text = "出场角色", FontSize = 12, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            assocPanel.Children.Add(BuildCharacterPicker(charDraft));
+            assocPanel.Children.Add(new TextBlock { Text = "关联事件", FontSize = 12, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            assocPanel.Children.Add(BuildEventPicker(eventDraft));
+
+            var root = new StackPanel { Spacing = 16 };
+            root.Children.Add(new TextBlock { Text = "1 · 基本信息", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = AppBrush("WenshuAccentBrush") });
+            root.Children.Add(panel);
+            root.Children.Add(new TextBlock { Text = "2 · 关联", FontSize = 12, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = AppBrush("WenshuAccentBrush") });
+            root.Children.Add(assocPanel);
+
+            var dialog = new ContentDialog
+            {
+                Title = title,
+                PrimaryButtonText = "保存",
+                SecondaryButtonText = "删除场景",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new ScrollViewer { MaxHeight = 520, Content = root },
+            };
+            var result = await dialog.ShowAsync();
+            if (result == ContentDialogResult.Secondary) return "deleted";
+            if (result != ContentDialogResult.Primary) return "cancelled";
+
+            scene.Name = name.Text.Trim();
+            scene.SType = stype.SelectedItem as string ?? scene.SType;
+            scene.Emoji = emoji.Text.Trim();
+            scene.Description = desc.Text.Trim();
+            scene.Time = time.Text.Trim();
+            scene.Weather = weather.Text.Trim();
+            scene.Light = light.Text.Trim();
+            scene.Mood = mood.Text.Trim();
+            scene.Tags = tags.Text.Trim();
+            scene.Color = palette.Children.OfType<Button>()
+                .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? scene.Color;
+            scene.BgmId = (bgm.SelectedItem as BgmTrack)?.Id ?? "";
+            scene.BgmVolume = volume.Value;
+            scene.BgmLoop = loop.IsChecked == true;
+            scene.ChapterIds = chapterDraft;
+            scene.CharIds = charDraft;
+            scene.EventIds = eventDraft;
+            return "saved";
+        }
+
+        /// <summary>试听场景 BGM（开关语义）。</summary>
+        [RelayCommand]
+        private void TrySceneBgm(Scene? scene)
+        {
+            if (scene is null) return;
+            BgmService.Instance.Toggle(scene);
+        }
+
+        // ———— 轨道设计 ————
+
+        /// <summary>取章节轨道数据；首次进入时惰性生成（旁白轨 + 本章人物轨 + 事件/场景标注）。</summary>
+        public ChapterTrack EnsureChapterTrack(Chapter chapter)
+        {
+            if (chapter.Track is not null) return chapter.Track;
+
+            var track = new ChapterTrack();
+            var ids = new HashSet<Guid> { chapter.Id };
+
+            var laneIndex = 0;
+            track.Lanes.Add(new TrackLane
+            {
+                Name = "旁白",
+                Color = "#5A6B7D",
+                Clips = { new TrackClip { Start = 1, Dur = 6, Type = "旁白", Label = "旁白" } },
+            });
+            laneIndex++;
+
+            foreach (var character in Characters)
+            {
+                if (!CharInScope(character, ids)) continue;
+                track.Lanes.Add(new TrackLane
+                {
+                    CharId = character.Id,
+                    Name = character.Name,
+                    Color = character.Color,
+                    Clips = { new TrackClip { Start = 6 + laneIndex * 4, Dur = 4, Type = "对话", Label = "对话" } },
+                });
+                laneIndex++;
+            }
+
+            var markStart = 2.0;
+            foreach (var evt in TimelineEvents)
+            {
+                if (!EventInScope(evt, ids)) continue;
+                track.Events.Add(new TrackMark { RefId = evt.Id, Start = markStart, Dur = 4 });
+                markStart += 8;
+            }
+            var sceneStart = 0.0;
+            foreach (var scene in Scenes)
+            {
+                if (!scene.ChapterIds.Contains(chapter.Id)) continue;
+                track.Scenes.Add(new TrackMark { RefId = scene.Id, Start = sceneStart, Dur = 6 });
+                sceneStart += 10;
+            }
+
+            chapter.Track = track;
+            return track;
         }
 
         [RelayCommand]

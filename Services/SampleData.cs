@@ -125,6 +125,104 @@ namespace Novel.Services
             var v2 = new Volume { Title = "第二卷 潮汐", Chapters = { c5, c6, c7 } };
             var v3 = new Volume { Title = "第三卷 归航", Chapters = { c8 } };
 
+            var e1 = new TimelineEvent
+            {
+                Title = "陨星坠向荒原", Date = "星历 2147.03.12 · 深夜", Color = "#5B5BD6", EType = "导火索",
+                Text = "陨星坠落在旧城西侧荒原，全城钟表停摆，林深的收音机里出现计数声。",
+                VolumeId = null, ChapterIds = { c1.Id }, CharacterIds = { lin.Id },
+            };
+
+            var clockScene = new Scene
+            {
+                Name = "钟楼下的修理铺", SType = "内景", Emoji = "🕰", Color = "#5B5BD6",
+                Description = "林深的修理铺，塞满待修的老机器；墙上的挂钟永远停在十一点四十七分。",
+                Time = "黄昏", Weather = "雨后", Light = "暖黄台灯", Mood = "沉静", Tags = "主场景,回忆",
+                BgmId = "embers", BgmVolume = 0.5, BgmLoop = true,
+                ChapterIds = { c1.Id, c3.Id }, CharIds = { lin.Id, zhou.Id, dog.Id },
+            };
+            var wastelandScene = new Scene
+            {
+                Name = "坠星荒原", SType = "外景", Emoji = "✦", Color = "#2E9E6B",
+                Description = "城西的荒原，陨星坠落处留下一个边缘光滑的浅坑，夜里会发出微弱的嗡鸣。",
+                Time = "深夜", Weather = "薄雾", Light = "星陨橙红", Mood = "不安", Tags = "关键地点",
+                BgmId = "fog", BgmVolume = 0.6, BgmLoop = true,
+                ChapterIds = { c1.Id, c5.Id }, CharIds = { lin.Id },
+            };
+            var stationScene = new Scene
+            {
+                Name = "联邦观测站穹顶", SType = "内景", Emoji = "🔭", Color = "#D98A2B",
+                Description = "三百公里外的观测站值班室，苏晚的茶总是凉透——她是唯一不睡觉的人。",
+                Time = "同夜", Weather = "晴", Light = "冷白荧光", Mood = "克制", Tags = "双线",
+                BgmId = "tide", BgmVolume = 0.45, BgmLoop = true,
+                ChapterIds = { c2.Id, c6.Id }, CharIds = { su.Id },
+            };
+            var archiveScene = new Scene
+            {
+                Name = "地下三层档案室", SType = "内景", Emoji = "🗄", Color = "#5A6B7D",
+                Description = "恒温十八度的档案库，九百个抽屉里锁着旧城七十年的秘密。",
+                Time = "午后", Weather = "—", Light = "惨白顶灯", Mood = "压抑", Tags = "线索",
+                BgmId = "clock", BgmVolume = 0.5, BgmLoop = true,
+                ChapterIds = { c4.Id }, CharIds = { gu.Id },
+            };
+
+            c1.Track = new ChapterTrack
+            {
+                Lanes =
+                {
+                    new TrackLane
+                    {
+                        Name = "旁白", Color = "#5A6B7D",
+                        Clips =
+                        {
+                            new TrackClip { Start = 1, Dur = 5, Type = "旁白", Label = "旁白", Text = "陨星坠落的那天，林深正在旧城的钟楼下修一台老式收音机。" },
+                        },
+                    },
+                    new TrackLane
+                    {
+                        CharId = lin.Id, Name = lin.Name, Color = lin.Color,
+                        Clips =
+                        {
+                            new TrackClip { Start = 8, Dur = 4, Type = "对话", Label = "对话", Text = "这台机器里住着一个不肯说话的人。" },
+                            new TrackClip { Start = 20, Dur = 3, Type = "对话", Label = "对话", Text = "然后，天空亮了。" },
+                        },
+                    },
+                    new TrackLane
+                    {
+                        CharId = dog.Id, Name = dog.Name, Color = dog.Color,
+                        Clips =
+                        {
+                            new TrackClip { Start = 25, Dur = 3, Type = "出场", Label = "出场", Text = "阿黄在雾里突然停下，朝着荒原竖起耳朵。" },
+                        },
+                    },
+                },
+                Events =
+                {
+                    new TrackMark { RefId = e1.Id, Start = 12, Dur = 5 },
+                },
+                Scenes =
+                {
+                    new TrackMark { RefId = clockScene.Id, Start = 0, Dur = 7 },
+                    new TrackMark { RefId = wastelandScene.Id, Start = 14, Dur = 7 },
+                },
+            };
+            c2.Track = new ChapterTrack
+            {
+                Lanes =
+                {
+                    new TrackLane
+                    {
+                        Name = "旁白", Color = "#5A6B7D",
+                        Clips = { new TrackClip { Start = 1, Dur = 5, Type = "旁白", Label = "旁白", Text = "苏晚在三百公里外看见了同一道火光。" } },
+                    },
+                    new TrackLane
+                    {
+                        CharId = su.Id, Name = su.Name, Color = su.Color,
+                        Clips = { new TrackClip { Start = 8, Dur = 4, Type = "对话", Label = "对话", Text = "不是陨石。" } },
+                    },
+                },
+                Scenes = { new TrackMark { RefId = stationScene.Id, Start = 0, Dur = 8 } },
+            };
+
             return new NovelProject
             {
                 Title = "星海拾遗",
@@ -154,14 +252,10 @@ namespace Novel.Services
                     new Note { Text = "苏晚的失眠症可以和“时间停摆”呼应——她是唯一没有睡着的人。", CreatedAt = new DateTime(2026, 11, 26, 21, 40, 0) },
                     new Note { Text = "待查：钟楼指针停摆时刻 11:47，是否要与第十一章的倒计时呼应？", CreatedAt = new DateTime(2026, 11, 26, 9, 5, 0) },
                 },
+                Scenes = { clockScene, wastelandScene, stationScene, archiveScene },
                 TimelineEvents =
                 {
-                    new TimelineEvent
-                    {
-                        Title = "陨星坠向荒原", Date = "星历 2147.03.12 · 深夜", Color = "#5B5BD6", EType = "导火索",
-                        Text = "陨星坠落在旧城西侧荒原，全城钟表停摆，林深的收音机里出现计数声。",
-                        VolumeId = null, ChapterIds = { c1.Id }, CharacterIds = { lin.Id },
-                    },
+                    e1,
                     new TimelineEvent
                     {
                         Title = "引力异常记录", Date = "星历 2147.03.12 · 同夜", Color = "#2E9E6B", EType = "转折点",

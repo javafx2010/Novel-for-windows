@@ -27,24 +27,28 @@ namespace Novel
             if (_focusMode) ApplyFocusMode();
 
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-            ViewFrame.Navigate(typeof(Views.EditorPage));
+            ViewFrame.Navigate(typeof(Views.TrackPage));
         }
 
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MainViewModel.CurrentViewKey)) NavigateToView(ViewModel.CurrentViewKey);
+            // 轨道页被缓存，切换章节时需要主动重建画布
+            if (e.PropertyName == nameof(MainViewModel.CurrentChapter))
+                (ViewFrame.Content as Views.TrackPage)?.RefreshChapter();
         }
 
         private void NavigateToView(string key)
         {
             var pageType = key switch
             {
+                "track" => typeof(Views.TrackPage),
                 "outline" => typeof(Views.OutlinePage),
                 "timeline" => typeof(Views.TimelinePage),
                 "search" => typeof(Views.SearchPage),
                 "relations" => typeof(Views.RelationsPage),
                 "pool" => typeof(Views.PoolPage),
-                _ => typeof(Views.EditorPage),
+                _ => typeof(Views.TrackPage),
             };
             if (ViewFrame.Content?.GetType() != pageType) ViewFrame.Navigate(pageType);
         }
@@ -73,27 +77,53 @@ namespace Novel
                 ViewModel.DeleteNoteCommand.Execute(note);
         }
 
-        // ———— 编辑器命令转发 ————
+        // ———— 人物池拖拽源 / 场景 BGM ————
 
-        private Views.EditorPage? Editor => ViewFrame.Content as Views.EditorPage;
+        private void OnPaletteDragStarting(object sender, DragStartingEventArgs e)
+        {
+            // x:Bind 模板中 DataContext 不保证可用，优先取 Tag；标准文本格式作为主通道
+            var fe = sender as FrameworkElement;
+            var id = fe?.Tag?.ToString()
+                ?? (fe?.DataContext as Character)?.Id.ToString();
+            if (id is null) return;
+            SetCharacterDragData(e, id);
+        }
 
-        private void OnUndo(object sender, RoutedEventArgs e) => Editor?.Undo();
-        private void OnRedo(object sender, RoutedEventArgs e) => Editor?.Redo();
-        private void OnBold(object sender, RoutedEventArgs e) => Editor?.ToggleBold();
-        private void OnItalic(object sender, RoutedEventArgs e) => Editor?.ToggleItalic();
-        private void OnUnderline(object sender, RoutedEventArgs e) => Editor?.ToggleUnderline();
+        /// <summary>「旁白」拖拽源：Guid.Empty 表示旁白轨。</summary>
+        private void OnNarrationDragStarting(object sender, DragStartingEventArgs e)
+            => SetCharacterDragData(e, Guid.Empty.ToString());
 
-        // ———— 菜单栏命令 ————
+        private static void SetCharacterDragData(DragStartingEventArgs e, string id)
+        {
+            e.Data.SetText(id);
+            e.Data.Properties["charId"] = id;
+            e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        }
+
+        /// <summary>「··· 更多」：打开人物选择器（轨道页承载，按播放头位置加入）。</summary>
+        private void OnMoreCharacters(object sender, RoutedEventArgs e)
+            => (ViewFrame.Content as Views.TrackPage)?.OpenCharPicker();
+
+        private void OnSceneBgmClick(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is Scene scene)
+                ViewModel.TrySceneBgmCommand.Execute(scene);
+        }
+
+        // ———— 菜单栏命令（轨道设计上下文） ————
+
+        private Views.TrackPage? TrackView => ViewFrame.Content as Views.TrackPage;
+
+        private void OnTrackInsertDialogue(object sender, RoutedEventArgs e) => TrackView?.InsertDialogue();
+        private void OnTrackStopTts(object sender, RoutedEventArgs e) => Services.TtsService.Instance.Stop();
+        private void OnTrackAddScene(object sender, RoutedEventArgs e) => TrackView?.AddFirstSceneMark();
+        private void OnTrackAddEvent(object sender, RoutedEventArgs e) => TrackView?.AddFirstEventMark();
+        private void OnTrackZoomOut(object sender, RoutedEventArgs e) => TrackView?.ZoomOut();
+        private void OnTrackZoomIn(object sender, RoutedEventArgs e) => TrackView?.ZoomIn();
+        private void OnTrackZoomReset(object sender, RoutedEventArgs e) => TrackView?.ZoomReset();
 
         private void OnSave(object sender, RoutedEventArgs e) => ViewModel.SaveProjectCommand.Execute(null);
         private void OnOpen(object sender, RoutedEventArgs e) => ViewModel.OpenProjectCommand.Execute(null);
-        private void OnInsertQuote(object sender, RoutedEventArgs e) => Editor?.ApplyBlock("quote");
-        private void OnInsertSeparator(object sender, RoutedEventArgs e) => Editor?.InsertSeparator();
-
-        private void OnFormatBlock(object sender, RoutedEventArgs e)
-        {
-            if ((sender as FrameworkElement)?.Tag is string tag) Editor?.ApplyBlock(tag);
-        }
 
         private async void OnAbout(object sender, RoutedEventArgs e)
         {
@@ -105,7 +135,7 @@ namespace Novel
                 Content = new TextBlock
                 {
                     TextWrapping = TextWrapping.Wrap,
-                    Text = "墨匠 · 小说创作台\n\n面向长篇小说的结构化写作工作台：章节编辑、大纲视图、故事时间线、全文检索、人物关系图谱与资源池。\n\n自动保存已开启，每 30 秒静默保存一次；也可随时按 Ctrl+S 手动保存。",
+                    Text = "墨匠 · 小说创作台\n\n面向长篇小说的结构化写作工作台：轨道设计、大纲视图、故事时间线、全文检索、人物关系图谱与资源池。\n\n自动保存已开启，每 30 秒静默保存一次；也可随时按 Ctrl+S 手动保存。",
                 },
             };
             await dialog.ShowAsync();

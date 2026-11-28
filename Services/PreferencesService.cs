@@ -21,7 +21,7 @@ namespace Novel.Services
         // 工作现场
         public string LastProjectPath { get; set; } = "";
         public string LastChapterId { get; set; } = "";
-        public string LastViewKey { get; set; } = "editor";
+        public string LastViewKey { get; set; } = "track";
         public string LastSideTab { get; set; } = "chars";
     }
 

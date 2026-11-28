@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="Novel.Views.TrackPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource WenshuPageBrush}"
+    NavigationCacheMode="Required">
+
+    <Page.Resources>
+        <!-- 原型 .tbtn：带描边的小工具按钮 -->
+        <Style x:Key="TrackToolBtn" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="Background" Value="{ThemeResource WenshuCardBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="9,4" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{ThemeResource WenshuInkSecondaryBrush}" />
+            <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
+        </Style>
+
+        <!-- 原型 .track-page .chapter-title：无边框的衬线大标题 -->
+        <Style x:Key="TrackTitleBox" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0,2,0,2" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="FontSize" Value="19" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontFamily" Value="{StaticResource WenshuDisplayFont}" />
+            <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
+        </Style>
+    </Page.Resources>
+
+    <Grid RowSpacing="8" Margin="16,12,16,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部：面包屑 + 章节标题 / 右侧工具条 -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Spacing="2" VerticalAlignment="Bottom">
+                <TextBlock
+                    FontSize="11.5"
+                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                    Text="{x:Bind ViewModel.BreadcrumbText, Mode=OneWay}" />
+                <TextBox
+                    x:Name="TitleBox"
+                    MaxWidth="420"
+                    MinWidth="240"
+                    HorizontalAlignment="Left"
+                    Style="{StaticResource TrackTitleBox}"
+                    LostFocus="OnTitleCommitted"
+                    KeyDown="OnTitleKeyDown" />
+            </StackPanel>
+
+            <StackPanel
+                Grid.Column="1"
+                Orientation="Horizontal"
+                Spacing="5"
+                VerticalAlignment="Bottom">
+                <Button
+                    x:Name="BgmChip"
+                    Click="OnBgmChip"
+                    Content="场景 BGM"
+                    Foreground="{ThemeResource WenshuAccentBrush}"
+                    Style="{StaticResource TrackToolBtn}" />
+                <Button
+                    x:Name="PlayBtn"
+                    Click="OnPlayTrackTts"
+                    Content="▶ 播放"
+                    Foreground="{ThemeResource WenshuAccentBrush}"
+                    Style="{StaticResource TrackToolBtn}" />
+                <Button Click="OnStopTts" Content="■" Style="{StaticResource TrackToolBtn}" />
+                <Button Click="OnInsertDialogue" Content="＋ 插入对话" Style="{StaticResource TrackToolBtn}" />
+                <Button Click="OnZoomOut" Content="−" Style="{StaticResource TrackToolBtn}" />
+                <TextBlock
+                    x:Name="ZoomLabel"
+                    MinWidth="38"
+                    VerticalAlignment="Center"
+                    FontSize="11.5"
+                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                    Text="100%"
+                    TextAlignment="Center" />
+                <Button Click="OnZoomIn" Content="＋" Style="{StaticResource TrackToolBtn}" />
+                <Button Click="OnAddLane" Content="＋ 新建轨道" Style="{StaticResource TrackToolBtn}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 检查条（原型 #trackInspect）：无选中显示引导，选中后编辑片段属性 -->
+        <Border
+            x:Name="InspectBar"
+            Grid.Row="1"
+            MinHeight="58"
+            Padding="10,6"
+            HorizontalAlignment="Stretch"
+            Background="{ThemeResource WenshuCardBrush}"
+            BorderBrush="{ThemeResource WenshuStrokeBrush}"
+            BorderThickness="1"
+            CornerRadius="10" />
+
+        <!-- 轨道画布 -->
+        <Border
+            Grid.Row="2"
+            Padding="0"
+            Background="{ThemeResource WenshuCardBrush}"
+            BorderBrush="{ThemeResource WenshuStrokeBrush}"
+            BorderThickness="1"
+            CornerRadius="10">
+            <ScrollViewer
+                x:Name="TrackScroll"
+                HorizontalScrollBarVisibility="Auto"
+                HorizontalScrollMode="Enabled"
+                VerticalScrollBarVisibility="Auto"
+                VerticalScrollMode="Enabled">
+                <Grid x:Name="TrackGrid" HorizontalAlignment="Left" />
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</Page>

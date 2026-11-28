@@ -5,17 +5,21 @@ using Windows.Media.Playback;
 
 namespace Novel.Services
 {
-    /// <summary>一个朗读片段：文本及其在章节纯文本中的偏移（用于高亮）。</summary>
+    /// <summary>一个朗读片段：文本、音色及其在章节纯文本中的偏移（用于高亮）。</summary>
     public sealed class TtsSegment
     {
         public string Text { get; init; } = "";
+
+        /// <summary>edge-tts 音色 id；默认旁白「晓伊」。</summary>
+        public string Voice { get; init; } = VoiceCatalog.NarratorVoice;
+
         public int Start { get; init; }
         public int End { get; init; }
     }
 
     /// <summary>
-    /// 朗读服务：调用 edge-tts 命令行（音色 zh-CN-XiaoyiNeural「晓伊」）逐句合成
-    /// MP3，用 MediaPlayer 顺序播放；合成与播放流水线化（预合成下一句）。
+    /// 朗读服务：调用 edge-tts 命令行逐句合成 MP3（片段携带音色：旁白「晓伊」，
+    /// 角色按人物分配，见 VoiceCatalog），用 MediaPlayer 顺序播放；合成与播放流水线化（预合成下一句）。
     /// </summary>
     public sealed class TtsService
     {
@@ -33,7 +37,6 @@ namespace Novel.Services
         /// <summary>语速倍率（0.5 – 2），自下一句生效。</summary>
         public double Rate { get; set; } = 1.0;
 
-        private const string Voice = "zh-CN-XiaoyiNeural";
         private static readonly string WorkDir = Path.Combine(Path.GetTempPath(), "MoJiangTTS");
 
         private MediaPlayer? _player;
@@ -275,7 +278,7 @@ namespace Novel.Services
                 };
                 foreach (var a in prefix) psi.ArgumentList.Add(a);
                 psi.ArgumentList.Add("--voice");
-                psi.ArgumentList.Add(Voice);
+                psi.ArgumentList.Add(_segments[index].Voice);
                 psi.ArgumentList.Add($"--rate={rateArg}");
                 psi.ArgumentList.Add("--file");
                 psi.ArgumentList.Add(textFile);

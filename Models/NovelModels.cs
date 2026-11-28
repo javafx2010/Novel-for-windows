@@ -30,6 +30,9 @@ namespace Novel.Models
         /// <summary>正文（RichEditBox 的 RTF 表示）。</summary>
         [ObservableProperty] private string _rtf = "";
 
+        /// <summary>轨道设计数据（首次进入轨道视图时惰性生成）。</summary>
+        public ChapterTrack? Track { get; set; }
+
         /// <summary>正文纯文本缓存（不序列化；由编辑器或 RTF 解析填充）。</summary>
         [JsonIgnore]
         [ObservableProperty] private string _plainText = "";
@@ -112,6 +115,9 @@ namespace Novel.Models
 
         /// <summary>内置头像 id（AvatarCatalog），空则回退姓氏首字。</summary>
         [ObservableProperty] private string? _avatar;
+
+        /// <summary>朗读音色（edge-tts 音色 id；空 = 按人物自动分配）。</summary>
+        [ObservableProperty] private string _voice = "";
 
         /// <summary>标签拆分（chips 展示用）。</summary>
         [JsonIgnore]
@@ -264,6 +270,142 @@ namespace Novel.Models
         partial void OnTextChanged(string value) => OnPropertyChanged(nameof(DisplayTitle));
     }
 
+    /// <summary>场景（场景池卡片 + 轨道设计场景带）。</summary>
+    public partial class Scene : ObservableObject
+    {
+        public Guid Id { get; set; } = Guid.NewGuid();
+
+        [ObservableProperty] private string _name = "新场景";
+        [ObservableProperty] private string _sType = "内景";
+        [ObservableProperty] private string _emoji = "";
+        [ObservableProperty] private string _color = "#2E9E6B";
+        [ObservableProperty] private string _description = "";
+
+        [ObservableProperty] private string _time = "";
+        [ObservableProperty] private string _weather = "";
+        [ObservableProperty] private string _light = "";
+        [ObservableProperty] private string _mood = "";
+        [ObservableProperty] private string _tags = "";
+
+        /// <summary>BGM 预设 Id（BgmCatalog），空表示不配乐。</summary>
+        [ObservableProperty] private string _bgmId = "";
+
+        /// <summary>BGM 音量 0–1。</summary>
+        public double BgmVolume { get; set; } = 0.5;
+
+        /// <summary>BGM 是否循环。</summary>
+        public bool BgmLoop { get; set; } = true;
+
+        public static readonly string[] STypes = { "内景", "外景" };
+
+        /// <summary>标签拆分（chips 展示用）。</summary>
+        [JsonIgnore]
+        public string[] TagList => Tags
+            .Split(',', '，')
+            .Select(s => s.Trim())
+            .Where(s => s.Length > 0)
+            .ToArray();
+
+        partial void OnTagsChanged(string value) => OnPropertyChanged(nameof(TagList));
+
+        /// <summary>关联章节（轨道 / 右栏联动）。</summary>
+        public List<Guid> ChapterIds { get; set; } = new();
+
+        /// <summary>出场角色。</summary>
+        public List<Guid> CharIds { get; set; } = new();
+
+        /// <summary>关联事件。</summary>
+        public List<Guid> EventIds { get; set; } = new();
+
+        /// <summary>资源池统计文案（不序列化）。</summary>
+        [JsonIgnore]
+        [ObservableProperty] private string _statsText = "";
+
+        /// <summary>关联章节 chips（不序列化）。</summary>
+        [JsonIgnore]
+        [ObservableProperty] private List<PoolChip> _chapterChips = new();
+
+        /// <summary>出场角色 chips（不序列化）。</summary>
+        [JsonIgnore]
+        [ObservableProperty] private List<PoolChip> _charChips = new();
+
+        /// <summary>关联事件 chips（不序列化）。</summary>
+        [JsonIgnore]
+        [ObservableProperty] private List<PoolChip> _eventChips = new();
+
+        /// <summary>时间 / 天气 / 光线 / 情绪摘要（卡片底注）。</summary>
+        [JsonIgnore]
+        public string SceneMeta => string.Join(" · ",
+            new[] { Time, Weather, Light, Mood }.Where(s => s.Length > 0));
+
+        partial void OnTimeChanged(string value) => OnPropertyChanged(nameof(SceneMeta));
+        partial void OnWeatherChanged(string value) => OnPropertyChanged(nameof(SceneMeta));
+        partial void OnLightChanged(string value) => OnPropertyChanged(nameof(SceneMeta));
+        partial void OnMoodChanged(string value) => OnPropertyChanged(nameof(SceneMeta));
+    }
+
+    /// <summary>轨道片段：泳道上的一段台词 / 旁白 / 出场标记。</summary>
+    public class TrackClip
+    {
+        public Guid Id { get; set; } = Guid.NewGuid();
+
+        /// <summary>起始时间（秒）。</summary>
+        public double Start { get; set; }
+
+        /// <summary>时长（秒）。</summary>
+        public double Dur { get; set; } = 3;
+
+        /// <summary>片段类型（对话 / 旁白 / 出场）。</summary>
+        public string Type { get; set; } = "对话";
+
+        /// <summary>片段标签（默认 = 类型）。</summary>
+        public string Label { get; set; } = "对话";
+
+        /// <summary>台词文本。</summary>
+        public string Text { get; set; } = "";
+    }
+
+    /// <summary>人物泳道：轨道设计中的一个人物轨。</summary>
+    public class TrackLane
+    {
+        public Guid Id { get; set; } = Guid.NewGuid();
+
+        /// <summary>关联人物 Id；旁白轨与空白待绑定轨道为 Guid.Empty。</summary>
+        public Guid CharId { get; set; }
+
+        /// <summary>是否为空白待绑定轨道（「新建轨道」创建，拖入人物后绑定）。</summary>
+        public bool Unbound { get; set; }
+
+        /// <summary>轨道名（旁白轨固定「旁白」）。</summary>
+        public string Name { get; set; } = "";
+
+        /// <summary>轨道颜色（#RRGGBB，创建时取自人物）。</summary>
+        public string Color { get; set; } = "#5A6B7D";
+
+        public List<TrackClip> Clips { get; set; } = new();
+    }
+
+    /// <summary>轨道标注：事件 / 场景在时间轴上的占位。</summary>
+    public class TrackMark
+    {
+        public Guid Id { get; set; } = Guid.NewGuid();
+
+        /// <summary>引用的 TimelineEvent / Scene Id。</summary>
+        public Guid RefId { get; set; }
+
+        public double Start { get; set; }
+
+        public double Dur { get; set; } = 4;
+    }
+
+    /// <summary>章节轨道设计数据（音频工作站式布局）。</summary>
+    public class ChapterTrack
+    {
+        public List<TrackLane> Lanes { get; set; } = new();
+        public List<TrackMark> Events { get; set; } = new();
+        public List<TrackMark> Scenes { get; set; } = new();
+    }
+
     /// <summary>整部小说的项目数据（序列化为 JSON 保存）。</summary>
     public class NovelProject
     {
@@ -277,6 +419,7 @@ namespace Novel.Models
         public List<WorldTerm> WorldTerms { get; set; } = new();
         public List<Note> Notes { get; set; } = new();
         public List<TimelineEvent> TimelineEvents { get; set; } = new();
+        public List<Scene> Scenes { get; set; } = new();
 
         /// <summary>每日写作目标（字）。</summary>
         public int DailyGoal { get; set; } = 2000;
