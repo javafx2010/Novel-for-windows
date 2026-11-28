@@ -83,30 +83,35 @@ namespace Novel.Services
                 Name = "林深", Role = "主角 · 钟楼修理师", Color = "#5B5BD6", X = 380, Y = 130,
                 Description = "沉默寡言，对机械的声音有近乎执念的敏感。母亲十年前失踪，是全书悬念的线头。",
                 Tags = "固执,听觉敏锐",
+                ChapterIds = { c1.Id, c3.Id, c5.Id },
             };
             var su = new Character
             {
                 Name = "苏晚", Role = "领航员 · 联邦观测站", Color = "#2E9E6B", X = 600, Y = 255,
                 Description = "理性克制，第一个发现“引力被按了一下”的人。与林深因一封错寄的信产生交集。",
                 Tags = "严谨,失眠症",
+                ChapterIds = { c2.Id, c6.Id },
             };
             var gu = new Character
             {
                 Name = "顾砚", Role = "对手 · 联邦档案管理员", Color = "#D98A2B", X = 395, Y = 385,
                 Description = "掌握旧城七十年档案的钥匙，动机成谜。他知道每一次“时间停摆”的真相。",
                 Tags = "神秘,档案控",
+                ChapterIds = { c4.Id },
             };
             var zhou = new Character
             {
                 Name = "老周", Role = "导师 · 废品站站长", Color = "#5A6B7D", X = 150, Y = 260,
                 Description = "林深的忘年交，嘴上刻薄心里柔软，收藏着一段谁也修不好的旧收音机。",
                 Tags = "毒舌,守望者",
+                ChapterIds = { c1.Id, c3.Id, c5.Id },
             };
             var mu = new Character
             {
                 Name = "林母", Role = "失踪的母亲", Color = "#B8578F", X = 165, Y = 95,
                 Description = "十年前消失于旧城。坠星之后，一封邮戳错位的信寄到了林深手中。",
                 Tags = "悬念",
+                ChapterIds = { c1.Id, c3.Id },
             };
 
             var v1 = new Volume { Title = "第一卷 余烬", Chapters = { c1, c2, c3, c4 } };

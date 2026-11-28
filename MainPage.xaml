@@ -406,6 +406,12 @@
                         <Grid>
                             <!-- 角色卡 -->
                             <StackPanel Visibility="{x:Bind ViewModel.SideTab, Mode=OneWay, Converter={StaticResource KeyEquals}, ConverterParameter=chars}">
+                                <TextBlock
+                                    Margin="2,0,0,8"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                    Text="{x:Bind ViewModel.ChapterCharsHeader, Mode=OneWay}" />
                                 <Button
                                     HorizontalAlignment="Stretch"
                                     Margin="0,0,0,10"
@@ -421,7 +427,14 @@
                                         <TextBlock Text="添加人物" />
                                     </StackPanel>
                                 </Button>
-                                <ItemsControl ItemsSource="{x:Bind ViewModel.Characters, Mode=OneWay}">
+                                <TextBlock
+                                    Margin="0,4,0,10"
+                                    FontSize="11.5"
+                                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                    Text="本章暂无出场人物，可在「资源池」为角色勾选本章"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind ViewModel.NoChapterCharacters, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.ChapterCharacters, Mode=OneWay}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="m:Character">
                                             <Border Style="{StaticResource WenshuSideCard}">
@@ -473,6 +486,61 @@
                                                             </ItemsControl.ItemTemplate>
                                                         </ItemsControl>
                                                     </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <!-- 本章关联事件 -->
+                                <TextBlock
+                                    Margin="2,18,0,8"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                    Text="{x:Bind ViewModel.ChapterEventsHeader, Mode=OneWay}" />
+                                <TextBlock
+                                    Margin="0,4,0,10"
+                                    FontSize="11.5"
+                                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                    Text="本章暂无关联事件，可在「资源池」为事件勾选本章"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind ViewModel.NoChapterEvents, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.ChapterEvents, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:TimelineEvent">
+                                            <Border Style="{StaticResource WenshuSideCard}">
+                                                <StackPanel Spacing="7">
+                                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                                        <Border
+                                                            Padding="7,2"
+                                                            BorderBrush="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="10">
+                                                            <TextBlock
+                                                                FontSize="10"
+                                                                Foreground="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}"
+                                                                Text="{x:Bind Date, Mode=OneWay}" />
+                                                        </Border>
+                                                        <TextBlock
+                                                            FontSize="13"
+                                                            FontWeight="SemiBold"
+                                                            Text="{x:Bind DisplayTitle, Mode=OneWay}"
+                                                            TextWrapping="Wrap" />
+                                                        <Border
+                                                            Padding="6,2"
+                                                            Background="{ThemeResource WenshuAccentSoftBrush}"
+                                                            CornerRadius="10"
+                                                            Visibility="{x:Bind EType, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}">
+                                                            <TextBlock FontSize="10" Foreground="{ThemeResource WenshuAccentBrush}" Text="{x:Bind EType, Mode=OneWay}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock
+                                                        FontSize="12"
+                                                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                                        LineHeight="19"
+                                                        Text="{x:Bind Text, Mode=OneWay}"
+                                                        TextWrapping="Wrap" />
                                                 </StackPanel>
                                             </Border>
                                         </DataTemplate>

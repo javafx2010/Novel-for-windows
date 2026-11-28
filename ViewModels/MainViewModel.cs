@@ -152,6 +152,42 @@ namespace Novel.ViewModels
             return e.EffectiveChapterIds.Any(ids.Contains);
         }
 
+        // ———— 右侧栏：本章出场人物 / 本章关联事件 ————
+
+        /// <summary>仅当前章节出场的角色。</summary>
+        public ObservableCollection<Character> ChapterCharacters { get; } = new();
+
+        /// <summary>仅当前章节关联的事件。</summary>
+        public ObservableCollection<TimelineEvent> ChapterEvents { get; } = new();
+
+        public string ChapterCharsHeader => $"本章出场人物 · {ChapterCharacters.Count}";
+        public string ChapterEventsHeader => $"本章关联事件 · {ChapterEvents.Count}";
+        public bool NoChapterCharacters => ChapterCharacters.Count == 0;
+        public bool NoChapterEvents => ChapterEvents.Count == 0;
+
+        /// <summary>按当前章节重算右侧栏两个分区。</summary>
+        public void RefreshChapterSide()
+        {
+            ChapterCharacters.Clear();
+            ChapterEvents.Clear();
+            if (CurrentChapter is { } chapter)
+            {
+                var ids = new HashSet<Guid> { chapter.Id };
+                foreach (var character in Characters)
+                {
+                    if (CharInScope(character, ids)) ChapterCharacters.Add(character);
+                }
+                foreach (var e in TimelineEvents)
+                {
+                    if (EventInScope(e, ids)) ChapterEvents.Add(e);
+                }
+            }
+            OnPropertyChanged(nameof(ChapterCharsHeader));
+            OnPropertyChanged(nameof(ChapterEventsHeader));
+            OnPropertyChanged(nameof(NoChapterCharacters));
+            OnPropertyChanged(nameof(NoChapterEvents));
+        }
+
         public string CurrentFilePath { get; private set; } = "";
 
         /// <summary>本次运行期间新增的字数（叠加到今日目标上）。</summary>
@@ -178,6 +214,11 @@ namespace Novel.ViewModels
                 if (chapter is not null) CurrentChapter = chapter;
             }
             CurrentViewKey = prefs.LastViewKey;
+
+            // 角色 / 事件增删后同步刷新「本章」分区
+            Characters.CollectionChanged += (_, _) => RefreshChapterSide();
+            TimelineEvents.CollectionChanged += (_, _) => RefreshChapterSide();
+            RefreshChapterSide();
 
             // 朗读状态回传（事件来自后台线程，切回 UI 线程更新）
             Services.TtsService.Instance.ProgressChanged += OnTtsProgress;
@@ -315,6 +356,7 @@ namespace Novel.ViewModels
             OnPropertyChanged(nameof(BreadcrumbText));
             OnPropertyChanged(nameof(HasCurrentChapter));
             OnPropertyChanged(nameof(ChapterWordsText));
+            RefreshChapterSide();
         }
 
         partial void OnTreeFilterTextChanged(string value) => RebuildTree();
@@ -524,6 +566,7 @@ namespace Novel.ViewModels
             }
             OnPropertyChanged(nameof(TimelineEvents));
             RefreshRelScope();
+            RefreshChapterSide();
         }
 
         [RelayCommand]
