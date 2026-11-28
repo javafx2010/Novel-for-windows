@@ -64,7 +64,6 @@ public static class ContextMenuService
         new[]
         {
             new CtxItem("✏️ 重命名章节", () => UiShell.Main?.RenameChapter(chapter), "双击标题"),
-            new CtxItem("📊 查看属性", () => UiShell.Vm.SwitchSideCommand.Execute("attrs")),
             CtxItem.Line(),
             new CtxItem("🎬 打开轨道设计", () => UiShell.Vm.OpenChapterCommand.Execute(chapter)),
             new CtxItem("🔍 在全文检索中定位", () =>

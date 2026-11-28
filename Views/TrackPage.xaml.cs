@@ -1,3 +1,4 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -15,8 +16,8 @@ namespace Novel.Views
 {
     /// <summary>
     /// 轨道设计：音频工作站式章节视图，交互按《轨道设计交互设计说明》实现——
-    /// 标尺 / 场景带 / 人物泳道 / 事件标注（虚线关联人物）/ 检查条 / 播放头三态播放。
-    /// 片段点击选中（检查条编辑）、拖动移动、右缘拉伸、双击编辑台词；
+    /// 标尺 / 场景带 / 人物泳道 / 下方统一事件轨道（所有事件标注平铺、虚线关联人物）/ 播放头三态播放。
+    /// 片段点击选中、拖动移动、右缘拉伸、双击编辑台词；
     /// 右栏人物池与本章出场卡可拖入（空轨道自动绑定）；「··· 更多」人物选择器按播放头加入。
     /// </summary>
     public sealed partial class TrackPage : Page
@@ -27,8 +28,8 @@ namespace Novel.Views
         private const double RulerHeight = 30;
         private const double SceneLaneHeight = 44;
         private const double LaneHeight = 54;
-        private const double EventHeadHeight = 26;
-        private const double EventLaneHeight = 48;
+        private const double EventClipTop = 7;
+        private const double EventClipHeight = LaneHeight - 14;
         private const double LaneAddHeight = 110;
         private const double TrackSeconds = 60;
 
@@ -50,28 +51,32 @@ namespace Novel.Views
         // 播放头
         private Rectangle? _playhead;
         private TextBlock? _playheadMarker;
-        private Border? _playheadHit;
+        private CursorGrid? _playheadHit;
         private double _playheadTime = 2;
         private double _playheadGrabPointerX;
         private double _playheadGrabTime;
 
         // 朗读高亮：TtsSegment 实例 → 片段与可视框
-        private readonly Dictionary<TtsSegment, (TrackClip Clip, Border Box)> _ttsMap = new();
-        private readonly Dictionary<TrackClip, Border> _clipBoxes = new();
+        private readonly Dictionary<TtsSegment, (TrackClip Clip, CursorGrid Box)> _ttsMap = new();
+        private readonly Dictionary<TrackClip, CursorGrid> _clipBoxes = new();
 
         // 片段局部更新引用（检查条编辑台词 / 标签 / 类型时避免整表重绘）
         private readonly Dictionary<TrackClip, TextBlock> _clipTexts = new();
         private readonly Dictionary<TrackClip, TextBlock> _clipLabels = new();
         private readonly Dictionary<TrackClip, Border> _clipBadges = new();
         private readonly Dictionary<TrackClip, TextBlock> _clipBadgeGlyphs = new();
-        private Border? _activeClipBox;
+        private readonly Dictionary<TrackMark, double> _eventClipTops = new();
+        private CursorGrid? _activeClipBox;
 
         private double _fixedRowsHeight;
         private Canvas? _overlay;
         private Canvas? _links;
 
-        private TrackClip? _dragClip;
-        private bool _dragResize;
+        /// <summary>拖动 / 拉伸时的鼠标光标（WinUI 3 需通过 ProtectedCursor 设置）。</summary>
+        internal static readonly InputCursor HandCursor =
+            InputSystemCursor.Create(InputSystemCursorShape.Hand);
+        internal static readonly InputCursor StretchCursor =
+            InputSystemCursor.Create(InputSystemCursorShape.SizeWestEast);
 
         public TrackPage()
         {
@@ -174,6 +179,7 @@ namespace Novel.Views
             _clipLabels.Clear();
             _clipBadges.Clear();
             _clipBadgeGlyphs.Clear();
+            _eventClipTops.Clear();
             _overlay = null;
             _links = null;
             _playhead = null;
@@ -183,7 +189,6 @@ namespace Novel.Views
             var chapter = ViewModel.CurrentChapter;
             if (chapter is null)
             {
-                InspectBar.Child = BuildInspectHint("请先在左侧选择或新建一个章节，轨道数据按章节隔离");
                 UpdatePlayButton();
                 return;
             }
@@ -200,18 +205,17 @@ namespace Novel.Views
 
             var rows = new List<double> { RulerHeight, SceneLaneHeight };
             rows.AddRange(Enumerable.Repeat(LaneHeight, track.Lanes.Count));
-            rows.Add(EventHeadHeight);
-            rows.AddRange(Enumerable.Repeat(EventLaneHeight, validEvents.Count));
             foreach (var h in rows)
             {
                 TrackGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(h) });
             }
-            // 最后一行弹性铺满视口：这块空白区同样是可拖入区域（也可点击新建轨道）
+            // 下方整块统一为一条「事件轨道」：弹性铺满剩余视口
             TrackGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             _fixedRowsHeight = rows.Sum();
             var totalHeight = _fixedRowsHeight + LaneAddHeight;
             TrackGrid.Height = Math.Max(totalHeight, TrackScroll.ViewportHeight);
+            var eventTrackHeight = TrackGrid.Height - _fixedRowsHeight;
 
             var row = 0;
 
@@ -242,24 +246,10 @@ namespace Novel.Views
                 row++;
             }
 
-            // 4 · 事件标注区标题
-            AddHeaderCell(row, BuildEventSectionHead(validEvents.Count),
+            // 4 · 事件轨道（下方整块统一为这一条轨道，所有事件标注平铺其中）
+            AddHeaderCell(row, BuildEventTrackHead(validEvents.Count),
                 Res("WenshuAccentSoftBrush"), new Thickness(0, 1, 1, 1), Res("WenshuAccentBrush"));
-            BuildEventSectionRight(row, validEvents.Count);
-            row++;
-
-            // 5 · 事件标注泳道
-            foreach (var mark in validEvents)
-            {
-                var evt = ViewModel.TimelineEvents.First(e => e.Id == mark.RefId);
-                AddHeaderCell(row, BuildEventHead(mark, evt));
-                BuildEventLane(row, mark, evt);
-                row++;
-            }
-
-            // 6 · 空白新建轨道区
-            AddHeaderCell(row, new Border());
-            BuildLaneAddRow(row);
+            BuildEventTrackLane(row, validEvents, eventTrackHeight);
             row++;
 
             // 场景分割线 + 播放头（覆盖画布列）
@@ -267,11 +257,8 @@ namespace Novel.Views
             // 事件 → 人物片段的虚线关联
             BuildEventLinks(validEvents, track.Lanes);
 
-            ZoomLabel.Text = $"{(int)Math.Round(_zoomLevel * 100)}%";
-            UpdateBgmChip();
             AdjustBoardHeight();
             ApplySelectionVisual();
-            BuildInspect();
             UpdatePlayButton();
         }
 
@@ -490,11 +477,12 @@ namespace Novel.Views
 
         private void BuildRuler(int row)
         {
-            var canvas = new Canvas
+            var canvas = new CursorCanvas
             {
                 Width = TrackWidth,
                 Height = RulerHeight,
                 Background = Res("WenshuPaneBrush"),
+                PointerCursor = HandCursor,
             };
             for (var s = 0; s <= TrackSeconds; s += 5)
             {
@@ -554,7 +542,7 @@ namespace Novel.Views
             var x = _playheadTime * Pps;
             if (_playhead is not null) Canvas.SetLeft(_playhead, x);
             if (_playheadMarker is not null) Canvas.SetLeft(_playheadMarker, x - 5);
-            if (_playheadHit is not null) Canvas.SetLeft(_playheadHit, x - 7);
+            if (_playheadHit is not null) ((TranslateTransform)_playheadHit.RenderTransform).X = x - 7;
         }
 
         private static void ReleasePointer(object sender, PointerRoutedEventArgs e)
@@ -656,7 +644,7 @@ namespace Novel.Views
                 var bgm = BgmCatalog.Find(scene.BgmId);
                 var playing = BgmService.Instance.IsPlaying && BgmService.Instance.CurrentName == scene.Name;
 
-                var box = new Border
+                var box = new CursorGrid
                 {
                     Width = Math.Max(50, mark.Dur * Pps),
                     Height = 34,
@@ -665,7 +653,7 @@ namespace Novel.Views
                     BorderThickness = new Thickness(1.5),
                     Background = new SolidColorBrush(Color.FromArgb(38, color.R, color.G, color.B)),
                     Padding = new Thickness(9, 0, 9, 0),
-                    ManipulationMode = ManipulationModes.TranslateX,
+                    PointerCursor = HandCursor,
                 };
                 ToolTipService.SetToolTip(box, $"{scene.Name} · 拖动调整 · 双击编辑场景");
 
@@ -747,7 +735,58 @@ namespace Novel.Views
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Child = canvas,
             };
+            // 右键场景带：新建场景 / 从场景池添加（原型 9.5 的空白区补充）
+            cell.RightTapped += (sender, e) =>
+            {
+                if (sender is not FrameworkElement fe) return;
+                var at = ClampTime(e.GetPosition(fe).X / Pps);
+                ShowSceneLaneMenu(fe, e.GetPosition(fe), at);
+                e.Handled = true;
+            };
             AddRightCell(row, cell);
+        }
+
+        /// <summary>场景带空白区右键菜单：新建场景（自动关联本章）或标注场景池中已有场景。</summary>
+        private void ShowSceneLaneMenu(FrameworkElement anchor, Windows.Foundation.Point position, double at)
+        {
+            var items = new List<CtxItem>
+            {
+                new("＋ 新建场景", () => _ = CreateSceneAtAsync(at), "关联本章"),
+            };
+            var available = ViewModel.Scenes
+                .Where(s => Track.Scenes.All(m => m.RefId != s.Id))
+                .ToList();
+            if (available.Count > 0)
+            {
+                items.Add(CtxItem.Line());
+                foreach (var scene in available)
+                {
+                    var id = scene.Id;
+                    items.Add(new CtxItem("📌 " + scene.Name, () => AddSceneMark(id, at)));
+                }
+            }
+            items.Add(CtxItem.Line());
+            items.Add(new CtxItem("🏞 打开场景池", () =>
+            {
+                ViewModel.PoolView = "scenes";
+                ViewModel.SwitchViewCommand.Execute("pool");
+            }));
+            ContextMenuService.Show(anchor, position, "场景带", items.ToArray());
+        }
+
+        /// <summary>新建场景 → 关联本章 → 标注到右键时间点。</summary>
+        private async Task CreateSceneAtAsync(double at)
+        {
+            if (ViewModel.CurrentChapter is not { } chapter) return;
+            var scene = await ViewModel.CreateSceneAsync(chapter.Id);
+            if (scene is null) return;
+            if (!scene.ChapterIds.Contains(chapter.Id))
+            {
+                scene.ChapterIds.Add(chapter.Id);
+                ViewModel.RefreshChapterSide();
+                ViewModel.RefreshPoolRefs();
+            }
+            AddSceneMark(scene.Id, at);
         }
 
         // ———— 人物泳道 ————
@@ -923,7 +962,7 @@ namespace Novel.Views
         }
 
         /// <summary>胶囊片段：头像 / 类型徽章 / 名称 / 台词 / 时间 / 右缘拉伸把手。</summary>
-        private Border BuildClipBox(TrackLane lane, TrackClip clip)
+        private CursorGrid BuildClipBox(TrackLane lane, TrackClip clip)
         {
             var color = HexColor(lane.Unbound ? "#8A94A6" : lane.Color);
             var character = !lane.Unbound
@@ -949,7 +988,7 @@ namespace Novel.Views
                 Offset = 1,
             });
 
-            var box = new Border
+            var box = new CursorGrid
             {
                 Width = width,
                 Height = LaneHeight - 14,
@@ -957,14 +996,14 @@ namespace Novel.Views
                 Background = gradient,
                 BorderBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
                 BorderThickness = new Thickness(1.5),
-                Padding = new Thickness(9, 0, 9, 0),
-                ManipulationMode = ManipulationModes.TranslateX,
+                Padding = new Thickness(9, 0, 2, 0),
+                PointerCursor = HandCursor,
                 Clip = new RectangleGeometry
                 {
                     Rect = new Windows.Foundation.Rect(0, 0, width, LaneHeight - 14),
                 },
             };
-            ToolTipService.SetToolTip(box, "点击选中检查条 · 拖动移动 · 拉动右缘改时长 · 双击编辑台词");
+            ToolTipService.SetToolTip(box, "按住左右拖动改时间 · 拖动右缘 ⇔ 横向拉长 · 双击编辑台词");
 
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 头像
@@ -1044,20 +1083,23 @@ namespace Novel.Views
             Grid.SetColumn(time, 4);
             grid.Children.Add(time);
 
-            var grip = new Border
+            // 右缘拉伸把手：宽度加大到 16px，鼠标显示 ↔，按下后左右拖动横向拉长
+            var grip = new CursorGrid
             {
-                Width = 10,
+                Width = 16,
                 CornerRadius = new CornerRadius(0, 9, 9, 0),
-                Background = new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)),
+                Background = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)),
+                PointerCursor = StretchCursor,
                 Child = new TextBlock
                 {
                     Text = "⋮",
-                    FontSize = 10,
+                    FontSize = 11,
                     Foreground = new SolidColorBrush(GColors.White),
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                 },
             };
+            ToolTipService.SetToolTip(grip, "按住左右拖动：横向拉长 / 缩短片段时长");
             Grid.SetColumn(grip, 5);
             grid.Children.Add(grip);
             box.Child = grid;
@@ -1070,30 +1112,52 @@ namespace Novel.Views
                 _clipBadgeGlyphs[clip] = badgeGlyph;
             }
 
-            // 右缘拉伸改时长
-            grip.PointerPressed += (sender, e) =>
+            // 右缘拉伸改时长：Pointer 驱动（鼠标可用），按抓取点增量计算，避免跳变
+            double resizeGrabX = 0;
+            double resizeOriginDur = 0;
+            uint resizePointer = 0;
+            bool resizing = false;
+            bool resizeMoved = false;
+
+            grip.PointerPressed += (_, e) =>
             {
-                _dragResize = true;
-                _dragClip = clip;
+                if (resizing) return;
+                var point = e.GetCurrentPoint(box);
+                if (!point.Properties.IsLeftButtonPressed) return;
+                resizeGrabX = e.GetCurrentPoint(null).Position.X;
+                resizeOriginDur = clip.Dur;
+                resizePointer = e.Pointer.PointerId;
+                resizing = true;
+                resizeMoved = false;
                 grip.CapturePointer(e.Pointer);
+                e.Handled = true;   // 不冒泡到片段本体，避免同时触发左右拖动
             };
-            grip.PointerMoved += (sender, e) =>
+            grip.PointerMoved += (_, e) =>
             {
-                if (!_dragResize || _dragClip != clip) return;
-                var seconds = clip.Start + e.GetCurrentPoint(box).Position.X / Pps;
-                clip.Dur = Math.Clamp(Snap(seconds) - clip.Start, 0.5, TrackSeconds - clip.Start);
+                if (!resizing || e.Pointer.PointerId != resizePointer) return;
+                var dx = e.GetCurrentPoint(null).Position.X - resizeGrabX;
+                if (!resizeMoved && Math.Abs(dx) < 3) return;
+                resizeMoved = true;
+                var dur = Math.Clamp(Snap(resizeOriginDur + dx / Pps), 0.5, TrackSeconds - clip.Start);
+                if (Math.Abs(dur - clip.Dur) < 0.001) return;
+                clip.Dur = dur;
                 var w = Math.Max(30, clip.Dur * Pps);
                 box.Width = w;
                 ((RectangleGeometry)box.Clip).Rect = new Windows.Foundation.Rect(0, 0, w, LaneHeight - 14);
                 ViewModel.SaveStatus = "未保存";
+                e.Handled = true;
             };
-            grip.PointerReleased += (sender, e) =>
+            void FinishResize(PointerRoutedEventArgs e)
             {
-                _dragResize = false;
-                _dragClip = null;
-                ReleasePointer(grip, e);
-                BuildTrack();
-            };
+                if (!resizing || e.Pointer.PointerId != resizePointer) return;
+                resizing = false;
+                if (grip.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
+                    grip.ReleasePointerCapture(e.Pointer);
+                if (resizeMoved) BuildTrack();
+                resizeMoved = false;
+            }
+            grip.PointerReleased += (_, e) => FinishResize(e);
+            grip.PointerCanceled += (_, e) => FinishResize(e);
 
             TrackDragHelpers.AttachDrag(box, () => clip, () => Pps, TrackSeconds,
                 () => ViewModel.SaveStatus = "未保存", () => BuildTrack());
@@ -1136,7 +1200,6 @@ namespace Novel.Views
             _selectedClip = clip;
             _selectedLane = lane;
             ApplySelectionVisual();
-            BuildInspect();
         }
 
         private void ApplySelectionVisual()
@@ -1151,393 +1214,308 @@ namespace Novel.Views
             }
         }
 
-        // ———— 检查条（原型 #trackInspect） ————
+        // ———— 事件轨道：本章所有事件标注统一平铺在这一条轨道上 ————
 
-        private static TextBlock BuildInspectHint(string text)
+        private UIElement BuildEventTrackHead(int count)
         {
-            return new TextBlock
+            var root = new StackPanel
             {
-                Text = text,
-                FontSize = 11,
-                Foreground = Res("WenshuInkTertiaryBrush"),
-                VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
+                Orientation = Orientation.Vertical,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(10, 11, 6, 0),
             };
-        }
-
-        private void BuildInspect()
-        {
-            var root = new Grid();
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            root.Children.Add(_selectedClip is null
-                ? BuildInspectHint("点击片段进行编辑 · 拖动片段调整时间 · 拖右侧边缘调整时长 · 从右侧人物池拖入人物")
-                : BuildInspectEditor());
-
-            var status = new TextBlock
+            var title = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            title.Children.Add(new TextBlock
             {
-                FontSize = 11,
+                Text = "⚑",
+                FontSize = 12,
                 Foreground = Res("WenshuAccentBrush"),
-                Margin = new Thickness(14, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                MaxWidth = 230,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            };
-            status.DataContext = ViewModel;
-            status.SetBinding(TextBlock.TextProperty, new Binding
-            {
-                Path = new PropertyPath(nameof(MainViewModel.BgmStatus)),
-                Mode = BindingMode.OneWay,
-            });
-            Grid.SetColumn(status, 1);
-            root.Children.Add(status);
-
-            InspectBar.Child = root;
-        }
-
-        private UIElement BuildInspectEditor()
-        {
-            var clip = _selectedClip!;
-            var grid = new Grid { VerticalAlignment = VerticalAlignment.Center };
-            for (var i = 0; i < 6; i++)
-            {
-                grid.ColumnDefinitions.Add(i == 2
-                    ? new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
-                    : new ColumnDefinition { Width = GridLength.Auto });
-            }
-
-            var type = new ComboBox
-            {
-                Width = 96,
-                FontSize = 12,
-                ItemsSource = new[] { "出场", "对话", "旁白" },
-                SelectedItem = clip.Type,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0),
-            };
-            type.SelectionChanged += (_, _) =>
-            {
-                clip.Type = type.SelectedItem as string ?? clip.Type;
-                clip.Label = clip.Type;
-                if (_clipBadgeGlyphs.TryGetValue(clip, out var glyph))
-                {
-                    glyph.Text = clip.Type == "旁白" ? "🎙" : "💬";
-                }
-                if (_clipBadges.TryGetValue(clip, out var badge))
-                {
-                    badge.Visibility = clip.Type == "出场" ? Visibility.Collapsed : Visibility.Visible;
-                }
-                if (_clipLabels.TryGetValue(clip, out var lb)) lb.Text = clip.Label;
-                ViewModel.SaveStatus = "未保存";
-            };
-            Grid.SetColumn(type, 0);
-            grid.Children.Add(type);
-
-            var label = new TextBox
-            {
-                Width = 110,
-                FontSize = 12,
-                Text = clip.Label,
-                PlaceholderText = "标签",
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0),
-            };
-            label.TextChanged += (_, _) =>
-            {
-                clip.Label = label.Text;
-                if (_clipLabels.TryGetValue(clip, out var lb)) lb.Text = clip.Label;
-                ViewModel.SaveStatus = "未保存";
-            };
-            Grid.SetColumn(label, 1);
-            grid.Children.Add(label);
-
-            // 台词实时更新片段显示，不重绘（避免失焦）
-            var text = new TextBox
-            {
-                Height = 48,
-                FontSize = 12,
-                AcceptsReturn = true,
-                TextWrapping = TextWrapping.Wrap,
-                Text = clip.Text,
-                PlaceholderText = "台词文本…",
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0),
-            };
-            text.TextChanged += (_, _) =>
-            {
-                clip.Text = text.Text;
-                if (_clipTexts.TryGetValue(clip, out var tb))
-                {
-                    tb.Text = clip.Text.Trim().Length > 0 ? clip.Text : "（空台词 · 双击填写）";
-                }
-                ViewModel.SaveStatus = "未保存";
-            };
-            Grid.SetColumn(text, 2);
-            grid.Children.Add(text);
-
-            var start = new NumberBox
-            {
-                Width = 98,
-                FontSize = 12,
-                Value = clip.Start,
-                Minimum = 0,
-                Maximum = TrackSeconds,
-                SmallChange = 0.5,
-                PlaceholderText = "开始（秒）",
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0),
-            };
-            start.ValueChanged += (_, _) =>
-            {
-                var v = Math.Clamp(Snap(start.Value), 0, TrackSeconds - clip.Dur);
-                if (Math.Abs(v - clip.Start) < 0.001) return;
-                clip.Start = v;
-                ViewModel.SaveStatus = "未保存";
-                BuildTrack();
-            };
-            Grid.SetColumn(start, 3);
-            grid.Children.Add(start);
-
-            var dur = new NumberBox
-            {
-                Width = 98,
-                FontSize = 12,
-                Value = clip.Dur,
-                Minimum = 0.5,
-                Maximum = TrackSeconds,
-                SmallChange = 0.5,
-                PlaceholderText = "时长（秒）",
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0),
-            };
-            dur.ValueChanged += (_, _) =>
-            {
-                var v = Math.Clamp(Snap(dur.Value), 0.5, TrackSeconds - clip.Start);
-                if (Math.Abs(v - clip.Dur) < 0.001) return;
-                clip.Dur = v;
-                ViewModel.SaveStatus = "未保存";
-                BuildTrack();
-            };
-            Grid.SetColumn(dur, 4);
-            grid.Children.Add(dur);
-
-            var remove = new Button
-            {
-                Content = "删除片段",
-                FontSize = 12,
-                Padding = new Thickness(10, 5, 10, 6),
-                MinHeight = 0,
-                Background = Res("WenshuCardBrush"),
-                BorderBrush = Res("WenshuStrokeBrush"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Foreground = new SolidColorBrush(Color.FromArgb(255, 231, 76, 60)),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            remove.Click += (_, _) =>
-            {
-                foreach (var lane in Track.Lanes) lane.Clips.Remove(clip);
-                _selectedClip = null;
-                _selectedLane = null;
-                ViewModel.SaveStatus = "未保存";
-                BuildTrack();
-            };
-            Grid.SetColumn(remove, 5);
-            grid.Children.Add(remove);
-
-            return grid;
-        }
-
-        // ———— 事件标注区 ————
-
-        private UIElement BuildEventSectionHead(int count)
-        {
-            return new TextBlock
-            {
-                Text = $"事件标注 · {count}",
-                FontSize = 10.5,
-                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                Foreground = Res("WenshuAccentBrush"),
-                Margin = new Thickness(11, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-        }
-
-        private void BuildEventSectionRight(int row, int count)
-        {
-            var grid = new Grid
-            {
-                Background = Res("WenshuAccentSoftBrush"),
-                BorderBrush = Res("WenshuAccentBrush"),
-                BorderThickness = new Thickness(0, 1, 0, 1),
-                Width = TrackWidth,
-                Height = EventHeadHeight,
-            };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.Children.Add(new TextBlock
-            {
-                Text = count == 0
-                    ? "暂无事件标注 · 点右侧添加，或在事件池为章节关联事件"
-                    : "伏笔标注 · 虚线关联人物",
-                FontSize = 10.5,
-                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                Foreground = Res("WenshuAccentBrush"),
-                Margin = new Thickness(11, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-
-            var add = new Button
-            {
-                Content = "+ 添加事件标注",
-                FontSize = 10.5,
-                Padding = new Thickness(7, 1, 7, 2),
-                MinHeight = 0,
-                MinWidth = 0,
-                Margin = new Thickness(0, 0, 8, 0),
-                Background = Res("WenshuCardBrush"),
-                BorderBrush = Res("WenshuStrokeBrush"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Foreground = Res("WenshuAccentBrush"),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            var flyout = BuildEventFlyout();
-            add.Click += (_, _) => flyout.ShowAt(add);
-            Grid.SetColumn(add, 1);
-            grid.Children.Add(add);
-
-            AddRightCell(row, grid);
-        }
-
-        private StackPanel BuildEventHead(TrackMark mark, TimelineEvent evt)
-        {
-            var color = HexColor(evt.Color);
-            var panel = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 7,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(10, 0, 6, 0),
-            };
-            panel.Children.Add(new Border
-            {
-                Width = 9,
-                Height = 9,
-                CornerRadius = new CornerRadius(5),
-                BorderBrush = new SolidColorBrush(color),
-                BorderThickness = new Thickness(1.5),
                 VerticalAlignment = VerticalAlignment.Center,
             });
             var name = new TextBlock
             {
-                Text = evt.DisplayTitle,
-                FontSize = 11,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                Foreground = Res("WenshuInkBrush"),
+                Text = $"事件轨道 · {count}",
+                FontSize = 11.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                Foreground = Res("WenshuAccentBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
-                MaxWidth = 92,
+                MaxWidth = 96,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            ToolTipService.SetToolTip(name, "点击打开事件设计");
-            name.Tapped += (_, _) => ViewModel.EditEventCommand.Execute(evt);
-            panel.Children.Add(name);
+            ToolTipService.SetToolTip(name, "本章所有事件标注统一放在这条轨道上");
+            title.Children.Add(name);
 
-            var remove = BuildMiniAddButton("移除标注", "×");
-            remove.Foreground = Res("WenshuInkTertiaryBrush");
-            remove.Click += (_, _) =>
+            var add = BuildMiniAddButton("添加事件标注");
+            var flyout = BuildEventFlyout();
+            add.Click += (_, _) => flyout.ShowAt(add);
+            title.Children.Add(add);
+            root.Children.Add(title);
+
+            root.Children.Add(new TextBlock
             {
-                Track.Events.Remove(mark);
-                ViewModel.SaveStatus = "未保存";
-                BuildTrack();
-            };
-            panel.Children.Add(remove);
-            return panel;
+                Text = "伏笔标注 · 虚线关联人物",
+                FontSize = 10,
+                Foreground = Res("WenshuInkTertiaryBrush"),
+                Margin = new Thickness(0, 6, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+            });
+            root.Children.Add(new TextBlock
+            {
+                Text = "拖动片段改时间 · 右缘 ⇔ 拉长 · 双击打开事件设计",
+                FontSize = 9.5,
+                Opacity = 0.8,
+                Foreground = Res("WenshuInkTertiaryBrush"),
+                Margin = new Thickness(0, 3, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+            });
+            return root;
         }
 
-        private void BuildEventLane(int row, TrackMark mark, TimelineEvent evt)
+        private void BuildEventTrackLane(int row, List<TrackMark> marks, double height)
+        {
+            var canvas = new Canvas
+            {
+                Width = TrackWidth,
+                Height = height,
+                Background = new SolidColorBrush(GColors.Transparent),
+            };
+
+            if (marks.Count == 0)
+            {
+                var empty = new TextBlock
+                {
+                    Text = "本章暂无事件标注 · 点左侧 ＋ 添加，或在资源池新建事件",
+                    FontSize = 11,
+                    Foreground = Res("WenshuInkTertiaryBrush"),
+                };
+                Canvas.SetLeft(empty, 12);
+                Canvas.SetTop(empty, EventClipTop + 11);
+                canvas.Children.Add(empty);
+            }
+
+            // 同一条轨道上时间重叠的事件自动分层，避免互相遮挡
+            var rowGap = EventClipHeight + 6;
+            var maxLayer = Math.Max(1, (int)((height - EventClipTop) / rowGap));
+            var layerEnds = new List<double>();
+            foreach (var mark in marks.OrderBy(m => m.Start))
+            {
+                var evt = ViewModel.TimelineEvents.FirstOrDefault(e => e.Id == mark.RefId);
+                if (evt is null) continue;
+                var left = mark.Start * Pps;
+                var width = Math.Max(60, mark.Dur * Pps);
+                var layer = layerEnds.FindIndex(end => end <= left);
+                if (layer < 0)
+                {
+                    if (layerEnds.Count < maxLayer)
+                    {
+                        layer = layerEnds.Count;
+                        layerEnds.Add(0);
+                    }
+                    else
+                    {
+                        layer = layerEnds.IndexOf(layerEnds.Min());
+                    }
+                }
+                layerEnds[layer] = left + width + 6;
+                var top = EventClipTop + layer * rowGap;
+                _eventClipTops[mark] = top;
+
+                var clip = BuildEventClipBox(mark, evt);
+                Canvas.SetLeft(clip, left);
+                Canvas.SetTop(clip, top);
+                canvas.Children.Add(clip);
+            }
+
+            // 网格线独立铺满弹性行，视口变化时重绘；片段层固定在其上
+            var gridLines = new Canvas { IsHitTestVisible = false };
+            void RepaintGridLines(double h)
+            {
+                gridLines.Children.Clear();
+                AddGridLines(gridLines, h);
+            }
+            RepaintGridLines(height);
+
+            var root = new Grid { Width = TrackWidth };
+            root.Children.Add(gridLines);
+            root.Children.Add(canvas);
+            canvas.VerticalAlignment = VerticalAlignment.Top;
+            canvas.HorizontalAlignment = HorizontalAlignment.Left;
+
+            // 不设 Height：随弹性行铺满整个下方区域，保证空白处同样可接收拖入
+            var cell = new Border
+            {
+                Width = TrackWidth,
+                BorderBrush = Res("WenshuStrokeBrush"),
+                BorderThickness = new Thickness(0, 0, 0, 1),
+                Child = root,
+            };
+            cell.SizeChanged += (_, _) =>
+            {
+                if (cell.ActualHeight > 0) RepaintGridLines(cell.ActualHeight);
+            };
+            AddRightCell(row, cell);
+        }
+
+        /// <summary>事件片段：时间 / ⚑ 事件名 / 伏笔 / 右缘拉伸把手；可左右拖动、横向拉长。</summary>
+        private CursorGrid BuildEventClipBox(TrackMark mark, TimelineEvent evt)
         {
             var color = HexColor(evt.Color);
-            var canvas = new Canvas { Width = TrackWidth, Height = EventLaneHeight };
-            AddGridLines(canvas, EventLaneHeight);
+            var width = Math.Max(60, mark.Dur * Pps);
+            var box = new CursorGrid
+            {
+                Width = width,
+                Height = EventClipHeight,
+                CornerRadius = new CornerRadius(8),
+                Background = Res("WenshuCardBrush"),
+                BorderBrush = new SolidColorBrush(color),
+                BorderThickness = new Thickness(1.5),
+                Padding = new Thickness(9, 0, 2, 0),
+                PointerCursor = HandCursor,
+                Clip = new RectangleGeometry
+                {
+                    Rect = new Windows.Foundation.Rect(0, 0, width, EventClipHeight),
+                },
+            };
+            ToolTipService.SetToolTip(box, "左右拖动改时间 · 右缘 ⇔ 横向拉长 · 双击打开事件设计 · 右键更多");
 
-            var clipWidth = Math.Max(60, mark.Dur * Pps);
-            var clip = new Grid
-            {
-                Width = clipWidth,
-                Height = 34,
-                ManipulationMode = ManipulationModes.TranslateX,
-            };
-            clip.Children.Add(new Rectangle
-            {
-                Width = clipWidth,
-                Height = 34,
-                RadiusX = 8,
-                RadiusY = 8,
-                Fill = Res("WenshuCardBrush"),
-                Stroke = new SolidColorBrush(color),
-                StrokeThickness = 1.5,
-                IsHitTestVisible = false,
-            });
-            var stack = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 6,
-                Margin = new Thickness(9, 0, 9, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            stack.Children.Add(new TextBlock
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 时间
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 事件名
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // 伏笔
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 拉伸把手
+
+            var time = new TextBlock
             {
                 Text = Clock(mark.Start),
                 FontSize = 9.5,
-                Opacity = 0.65,
+                Opacity = 0.7,
                 Foreground = new SolidColorBrush(color),
                 VerticalAlignment = VerticalAlignment.Center,
-            });
-            stack.Children.Add(new TextBlock
+                Margin = new Thickness(0, 0, 6, 0),
+            };
+            Grid.SetColumn(time, 0);
+            grid.Children.Add(time);
+
+            var title = new TextBlock
             {
                 Text = "⚑ " + evt.DisplayTitle,
                 FontSize = 11,
                 FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                 Foreground = new SolidColorBrush(color),
                 VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 120,
                 TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxWidth = 110,
-            });
-            var fore = evt.Foreshadow.Length > 0 ? evt.Foreshadow : evt.Mood;
-            if (fore.Length > 0)
-            {
-                stack.Children.Add(new TextBlock
-                {
-                    Text = fore,
-                    FontSize = 9.5,
-                    Opacity = 0.8,
-                    Foreground = new SolidColorBrush(color),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                });
-            }
-            clip.Children.Add(stack);
-            ToolTipService.SetToolTip(clip, "拖动调整时间 · 双击打开事件设计");
-            TrackDragHelpers.AttachDrag(clip, () => mark, () => Pps, TrackSeconds,
-                () => ViewModel.SaveStatus = "未保存", () => BuildTrack());
-            clip.DoubleTapped += (_, _) => ViewModel.EditEventCommand.Execute(evt);
-
-            Canvas.SetLeft(clip, mark.Start * Pps);
-            Canvas.SetTop(clip, 7);
-            canvas.Children.Add(clip);
-
-            var cell = new Border
-            {
-                Width = TrackWidth,
-                Height = EventLaneHeight,
-                BorderBrush = Res("WenshuStrokeBrush"),
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Child = canvas,
+                Margin = new Thickness(0, 0, 6, 0),
             };
-            AddRightCell(row, cell);
+            Grid.SetColumn(title, 1);
+            grid.Children.Add(title);
+
+            var fore = evt.Foreshadow.Length > 0 ? evt.Foreshadow : evt.Mood;
+            var note = new TextBlock
+            {
+                Text = fore,
+                FontSize = 9.5,
+                Opacity = 0.8,
+                Foreground = new SolidColorBrush(color),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 6, 0),
+            };
+            Grid.SetColumn(note, 2);
+            grid.Children.Add(note);
+
+            var grip = new CursorGrid
+            {
+                Width = 16,
+                CornerRadius = new CornerRadius(0, 8, 8, 0),
+                Background = new SolidColorBrush(Color.FromArgb(28, color.R, color.G, color.B)),
+                PointerCursor = StretchCursor,
+                Child = new TextBlock
+                {
+                    Text = "⋮",
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(color),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            ToolTipService.SetToolTip(grip, "按住左右拖动：横向拉长 / 缩短事件时长");
+            Grid.SetColumn(grip, 3);
+            grid.Children.Add(grip);
+            box.Child = grid;
+
+            // 右缘拉伸改时长：Pointer 驱动（鼠标可用），按抓取点增量计算，避免跳变
+            double resizeGrabX = 0;
+            double resizeOriginDur = 0;
+            uint resizePointer = 0;
+            bool resizing = false;
+            bool resizeMoved = false;
+
+            grip.PointerPressed += (_, e) =>
+            {
+                if (resizing) return;
+                if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed) return;
+                resizeGrabX = e.GetCurrentPoint(null).Position.X;
+                resizeOriginDur = mark.Dur;
+                resizePointer = e.Pointer.PointerId;
+                resizing = true;
+                resizeMoved = false;
+                grip.CapturePointer(e.Pointer);
+                e.Handled = true;   // 不冒泡到片段本体，避免同时触发左右拖动
+            };
+            grip.PointerMoved += (_, e) =>
+            {
+                if (!resizing || e.Pointer.PointerId != resizePointer) return;
+                var dx = e.GetCurrentPoint(null).Position.X - resizeGrabX;
+                if (!resizeMoved && Math.Abs(dx) < 3) return;
+                resizeMoved = true;
+                var dur = Math.Clamp(Snap(resizeOriginDur + dx / Pps), 0.5, TrackSeconds - mark.Start);
+                if (Math.Abs(dur - mark.Dur) < 0.001) return;
+                mark.Dur = dur;
+                var w = Math.Max(60, mark.Dur * Pps);
+                box.Width = w;
+                ((RectangleGeometry)box.Clip).Rect = new Windows.Foundation.Rect(0, 0, w, EventClipHeight);
+                ViewModel.SaveStatus = "未保存";
+                e.Handled = true;
+            };
+            void FinishResize(PointerRoutedEventArgs e)
+            {
+                if (!resizing || e.Pointer.PointerId != resizePointer) return;
+                resizing = false;
+                if (grip.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
+                    grip.ReleasePointerCapture(e.Pointer);
+                if (resizeMoved) BuildTrack();
+                resizeMoved = false;
+            }
+            grip.PointerReleased += (_, e) => FinishResize(e);
+            grip.PointerCanceled += (_, e) => FinishResize(e);
+
+            TrackDragHelpers.AttachDrag(box, () => mark, () => Pps, TrackSeconds,
+                () => ViewModel.SaveStatus = "未保存", () => BuildTrack());
+            box.DoubleTapped += (_, _) => ViewModel.EditEventCommand.Execute(evt);
+            box.RightTapped += (sender, e) =>
+            {
+                if (sender is not FrameworkElement fe) return;
+                ContextMenuService.Show(fe, e.GetPosition(fe), evt.DisplayTitle, new[]
+                {
+                    new CtxItem("📐 打开事件设计", () => ViewModel.EditEventCommand.Execute(evt), "双击"),
+                    new CtxItem("⏱ 延长 1 秒", () =>
+                    {
+                        mark.Dur = Math.Clamp(mark.Dur + 1, 0.5, TrackSeconds - mark.Start);
+                        ViewModel.SaveStatus = "未保存";
+                        BuildTrack();
+                    }),
+                    CtxItem.Line(),
+                    new CtxItem("🗑️ 移除标注", () =>
+                    {
+                        Track.Events.Remove(mark);
+                        ViewModel.SaveStatus = "未保存";
+                        BuildTrack();
+                    }, Danger: true),
+                });
+                e.Handled = true;
+            };
+            return box;
         }
 
         // ———— 事件 → 人物片段的虚线关联 ————
@@ -1563,11 +1541,11 @@ namespace Novel.Views
                 var brush = new SolidColorBrush(Color.FromArgb(150, color.R, color.G, color.B));
 
                 var sx = (mark.Start + mark.Dur / 2) * Pps;
+                // 所有事件标注统一在一条事件轨道上，起点按该片段的实际分层位置
                 var sy = laneBandTop
                     + lanes.Count * LaneHeight
-                    + EventHeadHeight
-                    + i * EventLaneHeight
-                    + EventLaneHeight / 2;
+                    + (_eventClipTops.TryGetValue(mark, out var top) ? top : EventClipTop)
+                    + EventClipHeight / 2;
 
                 foreach (var charId in evt.CharacterIds)
                 {
@@ -1668,49 +1646,6 @@ namespace Novel.Views
             }
         }
 
-        // ———— 新建轨道空白区 ————
-
-        private void BuildLaneAddRow(int row)
-        {
-            // 高度由弹性行决定：这块区域同样可以拖入人物
-            var grid = new Grid { Width = TrackWidth };
-            grid.Children.Add(new Border
-            {
-                Margin = new Thickness(8),
-                BorderBrush = Res("WenshuStrokeStrongBrush"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Opacity = 0.7,
-                IsHitTestVisible = false,
-            });
-            grid.Children.Add(new TextBlock
-            {
-                Text = "＋ 拖入人物到此处即可新建轨道并生成片段",
-                FontSize = 11.5,
-                Foreground = Res("WenshuInkTertiaryBrush"),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsHitTestVisible = false,
-            });
-            var button = new Button
-            {
-                Content = "＋ 点击此处新建轨道",
-                FontSize = 12,
-                Margin = new Thickness(20, 14, 0, 0),
-                Padding = new Thickness(6, 2, 6, 3),
-                MinHeight = 0,
-                MinWidth = 0,
-                Background = new SolidColorBrush(GColors.Transparent),
-                BorderThickness = new Thickness(0),
-                Foreground = Res("WenshuInkTertiaryBrush"),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Top,
-            };
-            button.Click += (_, _) => AddUnboundLane();
-            grid.Children.Add(button);
-            AddRightCell(row, grid);
-        }
-
         /// <summary>追加一条空白待绑定轨道，拖入人物后绑定角色与颜色。</summary>
         private void AddUnboundLane()
         {
@@ -1809,12 +1744,15 @@ namespace Novel.Views
             Grid.SetColumn(overlay, 1);
             TrackGrid.Children.Add(overlay);
 
-            // 播放头拖动命中区（14px 宽，随播放头移动）
-            _playheadHit = new Border
+            // 播放头拖动命中区（14px 宽，随播放头移动）；悬停显示手型光标
+            _playheadHit = new CursorGrid
             {
                 Width = 14,
                 Height = totalHeight,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                RenderTransform = new TranslateTransform(),
                 Background = new SolidColorBrush(GColors.Transparent),
+                PointerCursor = HandCursor,
             };
             _playheadHit.PointerPressed += OnPlayheadPressed;
             _playheadHit.PointerMoved += OnPlayheadMoved;
@@ -1906,8 +1844,6 @@ namespace Novel.Views
             ViewModel.SaveStatus = "未保存";
             BuildTrack();
         }
-
-        private void OnInsertDialogue(object sender, RoutedEventArgs e) => InsertDialogue();
 
         /// <summary>在播放头位置插入对话片段到选中泳道（无选中则用第一条可用轨道）。</summary>
         public async void InsertDialogue()
@@ -2196,9 +2132,14 @@ namespace Novel.Views
             return flyout;
         }
 
-        private void AddSceneMark(Guid sceneId)
+        private void AddSceneMark(Guid sceneId, double? at = null)
         {
-            Track.Scenes.Add(new TrackMark { RefId = sceneId, Start = ClampTime(_playheadTime), Dur = 6 });
+            Track.Scenes.Add(new TrackMark
+            {
+                RefId = sceneId,
+                Start = ClampTime(at ?? _playheadTime),
+                Dur = 6,
+            });
             ViewModel.SaveStatus = "未保存";
             BuildTrack();
         }
@@ -2245,42 +2186,6 @@ namespace Novel.Views
             var evt = ViewModel.TimelineEvents.FirstOrDefault(e =>
                 Track.Events.All(m => m.RefId != e.Id));
             if (evt is not null) AddEventMark(evt.Id);
-        }
-
-        // ———— 场景 BGM 芯片 ————
-
-        private Scene? FirstChapterScene()
-        {
-            var chapterId = ViewModel.CurrentChapter?.Id;
-            if (chapterId is null) return null;
-            return ViewModel.Scenes.FirstOrDefault(s => s.ChapterIds.Contains(chapterId.Value));
-        }
-
-        private void UpdateBgmChip()
-        {
-            var scene = FirstChapterScene();
-            if (scene is null)
-            {
-                BgmChip.Content = "场景 BGM";
-                BgmChip.IsEnabled = false;
-                ToolTipService.SetToolTip(BgmChip, "本章未关联场景 · 可在「资源池 → 场景池」关联章节");
-                return;
-            }
-            BgmChip.IsEnabled = true;
-            var bgm = BgmCatalog.Find(scene.BgmId);
-            var playing = BgmService.Instance.IsPlaying && BgmService.Instance.CurrentName == scene.Name;
-            BgmChip.Content = (playing ? "■ " : "▶ ")
-                + scene.Name
-                + (bgm is null ? "" : " · " + bgm.Name);
-            ToolTipService.SetToolTip(BgmChip, playing ? "点击停止 BGM" : "点击播放本章场景 BGM");
-        }
-
-        private void OnBgmChip(object sender, RoutedEventArgs e)
-        {
-            var scene = FirstChapterScene();
-            if (scene is null) return;
-            BgmService.Instance.Toggle(scene);
-            BuildTrack();
         }
 
         // ———— 朗读全轨（播放 / 暂停 / 继续 三态） ————
@@ -2427,9 +2332,6 @@ namespace Novel.Views
 
         // ———— 缩放与标题 ————
 
-        private void OnZoomIn(object sender, RoutedEventArgs e) => ZoomIn();
-        private void OnZoomOut(object sender, RoutedEventArgs e) => ZoomOut();
-
         public void ZoomIn() => SetZoomLevel(_zoomLevel + 0.25);
         public void ZoomOut() => SetZoomLevel(_zoomLevel - 0.25);
         public void ZoomReset() => SetZoomLevel(1.0);
@@ -2437,7 +2339,6 @@ namespace Novel.Views
         private void SetZoomLevel(double value)
         {
             _zoomLevel = Math.Clamp(Math.Round(value * 4) / 4, 0.5, 3.0);
-            ZoomLabel.Text = $"{(int)Math.Round(_zoomLevel * 100)}%";
             BuildTrack();
         }
 
@@ -2480,8 +2381,14 @@ namespace Novel.Views
     }
 
     /// <summary>轨道元素拖拽辅助：横向拖动并按 0.5 秒吸附。</summary>
+    /// <summary>
+    /// 鼠标 / 触摸通用的水平拖动：Pressure-free 的 Pointer 事件驱动
+    /// （ManipulationDelta 在 WinUI 3 桌面端不响应鼠标，故改为 Pointer + CapturePointer）。
+    /// </summary>
     internal static class TrackDragHelpers
     {
+        private const double DragThreshold = 3;
+
         public static void AttachDrag(
             FrameworkElement element,
             Func<TrackClip> clipOf,
@@ -2489,19 +2396,11 @@ namespace Novel.Views
             double trackSeconds,
             Action onMoved,
             Action onCompleted)
-        {
-            element.ManipulationDelta += (_, e) =>
-            {
-                var clip = clipOf();
-                var start = Math.Clamp(Snap(clip.Start + e.Delta.Translation.X / pps()),
-                    0, trackSeconds - clip.Dur);
-                clip.Start = start;
-                Canvas.SetLeft(element, start * pps());
-                onMoved();
-                e.Handled = true;
-            };
-            element.ManipulationCompleted += (_, _) => onCompleted();
-        }
+            => Attach(element,
+                () => clipOf().Start,
+                () => clipOf().Dur,
+                start => clipOf().Start = start,
+                pps, trackSeconds, onMoved, onCompleted);
 
         public static void AttachDrag(
             FrameworkElement element,
@@ -2510,19 +2409,104 @@ namespace Novel.Views
             double trackSeconds,
             Action onMoved,
             Action onCompleted)
+            => Attach(element,
+                () => markOf().Start,
+                () => markOf().Dur,
+                start => markOf().Start = start,
+                pps, trackSeconds, onMoved, onCompleted);
+
+        private static void Attach(
+            FrameworkElement element,
+            Func<double> getStart,
+            Func<double> getDur,
+            Action<double> setStart,
+            Func<double> pps,
+            double trackSeconds,
+            Action onMoved,
+            Action onCompleted)
         {
-            element.ManipulationDelta += (_, e) =>
+            double grabX = 0;
+            double originStart = 0;
+            uint activePointer = 0;
+            bool pressed = false;
+            bool moved = false;
+
+            element.PointerPressed += (_, e) =>
             {
-                var mark = markOf();
-                mark.Start = Math.Clamp(Snap(mark.Start + e.Delta.Translation.X / pps()),
-                    0, Math.Max(0, trackSeconds - mark.Dur));
-                Canvas.SetLeft(element, mark.Start * pps());
+                if (pressed || e.Handled) return;
+                var point = e.GetCurrentPoint(null);   // 窗口坐标：拖动时元素移动不会让坐标系跟着漂移
+                if (!point.Properties.IsLeftButtonPressed) return;
+                grabX = point.Position.X;
+                originStart = getStart();
+                activePointer = e.Pointer.PointerId;
+                pressed = true;
+                moved = false;
+                element.CapturePointer(e.Pointer);
+            };
+
+            element.PointerMoved += (_, e) =>
+            {
+                if (!pressed || e.Pointer.PointerId != activePointer) return;
+                var dx = e.GetCurrentPoint(null).Position.X - grabX;
+                if (!moved && Math.Abs(dx) < DragThreshold) return;
+                moved = true;
+                var start = Math.Clamp(Snap(originStart + dx / pps()),
+                    0, Math.Max(0, trackSeconds - getDur()));
+                if (Math.Abs(start - getStart()) < 0.001) return;
+                setStart(start);
+                Canvas.SetLeft(element, start * pps());
                 onMoved();
                 e.Handled = true;
             };
-            element.ManipulationCompleted += (_, _) => onCompleted();
+
+            void Finish(PointerRoutedEventArgs e)
+            {
+                if (!pressed || e.Pointer.PointerId != activePointer) return;
+                pressed = false;
+                if (element.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
+                    element.ReleasePointerCapture(e.Pointer);
+                if (moved) onCompleted();
+                moved = false;
+            }
+
+            element.PointerReleased += (_, e) => Finish(e);
+            element.PointerCanceled += (_, e) => Finish(e);
         }
 
         private static double Snap(double seconds) => Math.Round(seconds * 2, MidpointRounding.AwayFromZero) / 2;
+    }
+
+    /// <summary>
+    /// 可设置鼠标光标的容器（WinUI 3 的 ProtectedCursor 为 protected 成员，且 Border 是密封类，
+    /// 因此用 Grid 派生：它原生支持 Background / BorderBrush / BorderThickness / CornerRadius / Padding）。
+    /// </summary>
+    internal sealed class CursorGrid : Grid
+    {
+        public InputCursor? PointerCursor
+        {
+            get => ProtectedCursor;
+            set => ProtectedCursor = value;
+        }
+
+        /// <summary>兼容 Border 的单子元素写法。</summary>
+        public UIElement? Child
+        {
+            get => Children.FirstOrDefault();
+            set
+            {
+                Children.Clear();
+                if (value is not null) Children.Add(value);
+            }
+        }
+    }
+
+    /// <summary>可设置鼠标光标的画布（WinUI 3 的 ProtectedCursor 为 protected 成员）。</summary>
+    internal sealed class CursorCanvas : Canvas
+    {
+        public InputCursor? PointerCursor
+        {
+            get => ProtectedCursor;
+            set => ProtectedCursor = value;
+        }
     }
 }

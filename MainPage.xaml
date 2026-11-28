@@ -81,7 +81,6 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- ———————— 菜单栏 ———————— -->
@@ -199,11 +198,18 @@
                 <Border Width="1" Height="18" Margin="8,0" Background="{ThemeResource WenshuStrokeBrush}" />
                 <StackPanel Margin="0,0,4,0" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
                     <Ellipse Width="7" Height="7" Fill="{ThemeResource WenshuSuccessBrush}" />
-                    <TextBlock
-                        VerticalAlignment="Center"
-                        FontSize="11"
-                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
-                        Text="自动保存已开启 · 每 30 秒" />
+                    <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="4">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                            Text="自动保存已开启 · 每 30 秒 ·" />
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="11"
+                            Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                            Text="{x:Bind ViewModel.SaveStatus, Mode=OneWay}" />
+                    </StackPanel>
                 </StackPanel>
             </StackPanel>
         </Grid>
@@ -227,7 +233,6 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Grid Height="42" Padding="12,0,12,8" VerticalAlignment="Center">
@@ -329,32 +334,6 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
-
-                    <!-- 目标卡 -->
-                    <Border
-                        Grid.Row="3"
-                        Margin="8"
-                        Padding="12"
-                        Background="{ThemeResource WenshuCardBrush}"
-                        BorderBrush="{ThemeResource WenshuStrokeBrush}"
-                        BorderThickness="1"
-                        CornerRadius="10">
-                        <StackPanel Spacing="8">
-                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                <TextBlock FontSize="12" Foreground="{ThemeResource WenshuInkSecondaryBrush}" Text="今日写作目标" />
-                                <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource WenshuInkBrush}" Text="{x:Bind ViewModel.TodayWordsText, Mode=OneWay}" />
-                                <TextBlock FontSize="12" Foreground="{ThemeResource WenshuInkTertiaryBrush}">
-                                    <Run Text="/" />
-                                    <Run Text="{x:Bind ViewModel.TodayGoal, Mode=OneWay}" />
-                                </TextBlock>
-                            </StackPanel>
-                            <ProgressBar
-                                Height="7"
-                                CornerRadius="4"
-                                Maximum="1"
-                                Value="{x:Bind ViewModel.GoalProgress, Mode=OneWay}" />
-                        </StackPanel>
-                    </Border>
                 </Grid>
             </Border>
 
@@ -426,8 +405,6 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Button Click="OnSideClick" Style="{StaticResource WenshuToolbarQuiet}" Tag="chars" CornerRadius="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,10">
                             <StackPanel Height="40" Orientation="Horizontal" Spacing="5">
@@ -435,129 +412,21 @@
                                 <TextBlock VerticalAlignment="Center" Text="本章" />
                             </StackPanel>
                         </Button>
-                        <Button Grid.Column="1" Click="OnSideClick" Style="{StaticResource WenshuToolbarQuiet}" Tag="world" CornerRadius="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,10">
-                            <StackPanel Height="40" Orientation="Horizontal" Spacing="5">
-                                <FontIcon FontSize="13" Glyph="&#xE90F;" />
-                                <TextBlock VerticalAlignment="Center" Text="设定" />
-                            </StackPanel>
-                        </Button>
-                        <Button Grid.Column="2" Click="OnSideClick" Style="{StaticResource WenshuToolbarQuiet}" Tag="notes" CornerRadius="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,10">
+                        <Button Grid.Column="1" Click="OnSideClick" Style="{StaticResource WenshuToolbarQuiet}" Tag="notes" CornerRadius="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,10">
                             <StackPanel Height="40" Orientation="Horizontal" Spacing="5">
                                 <FontIcon FontSize="13" Glyph="&#xE70B;" />
                                 <TextBlock VerticalAlignment="Center" Text="笔记" />
-                            </StackPanel>
-                        </Button>
-                        <Button Grid.Column="3" Click="OnSideClick" Style="{StaticResource WenshuToolbarQuiet}" Tag="attrs" CornerRadius="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Padding="0,10">
-                            <StackPanel Height="40" Orientation="Horizontal" Spacing="5">
-                                <FontIcon FontSize="13" Glyph="&#xE713;" />
-                                <TextBlock VerticalAlignment="Center" Text="属性" />
                             </StackPanel>
                         </Button>
                     </Grid>
 
                     <ScrollViewer Grid.Row="1" Padding="14">
                         <Grid>
-                            <!-- 角色卡 -->
+                            <!-- 本章：人物池 / 角色卡 / 关联事件 / 场景 -->
                             <StackPanel Visibility="{x:Bind ViewModel.SideTab, Mode=OneWay, Converter={StaticResource KeyEquals}, ConverterParameter=chars}">
-                                <TextBlock
-                                    Margin="2,0,0,8"
-                                    FontSize="12"
-                                    FontWeight="SemiBold"
-                                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                                    Text="{x:Bind ViewModel.ChapterCharsHeader, Mode=OneWay}" />
-                                <Button
-                                    HorizontalAlignment="Stretch"
-                                    Margin="0,0,0,10"
-                                    Background="Transparent"
-                                    BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
-                                    Command="{x:Bind ViewModel.AddCharacterCommand, Mode=OneWay}"
-                                    CornerRadius="8"
-                                    FontSize="12"
-                                    Style="{StaticResource WenshuToolbarQuiet}"
-                                    BorderThickness="1">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <FontIcon FontSize="13" Glyph="&#xE710;" />
-                                        <TextBlock Text="添加人物" />
-                                    </StackPanel>
-                                </Button>
-                                <TextBlock
-                                    Margin="0,4,0,10"
-                                    FontSize="11.5"
-                                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
-                                    Text="本章暂无出场人物，可在「资源池」为角色勾选本章"
-                                    TextWrapping="Wrap"
-                                    Visibility="{x:Bind ViewModel.NoChapterCharacters, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
-                                <ItemsControl ItemsSource="{x:Bind ViewModel.ChapterCharacters, Mode=OneWay}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="m:Character">
-                                            <Border Style="{StaticResource WenshuSideCard}" CanDrag="True" DragStarting="OnPaletteDragStarting" Tag="{x:Bind Id, Mode=OneWay}" Tapped="OnCharCardTapped" RightTapped="OnCharCardRightTapped">
-                                                <StackPanel Orientation="Horizontal" Spacing="11">
-                                                    <Border
-                                                        Width="40"
-                                                        Height="40"
-                                                        VerticalAlignment="Top"
-                                                        Background="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}"
-                                                        CornerRadius="20">
-                                                        <Grid>
-                                                            <TextBlock
-                                                                HorizontalAlignment="Center"
-                                                                VerticalAlignment="Center"
-                                                                FontSize="17"
-                                                                Foreground="White"
-                                                                Text="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource AvatarGlyph}}"
-                                                                Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource HasAvatar}}" />
-                                                            <TextBlock
-                                                                HorizontalAlignment="Center"
-                                                                VerticalAlignment="Center"
-                                                                FontSize="15"
-                                                                FontWeight="Bold"
-                                                                Foreground="White"
-                                                                Text="{x:Bind Name, Mode=OneWay, Converter={StaticResource FirstChar}}"
-                                                                Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource NoAvatar}}" />
-                                                        </Grid>
-                                                    </Border>
-                                                    <StackPanel Width="170" Spacing="2">
-                                                        <TextBlock FontSize="13.5" FontWeight="Bold" Text="{x:Bind Name, Mode=OneWay}" />
-                                                        <TextBlock
-                                                            FontSize="11"
-                                                            Foreground="{ThemeResource WenshuAccentBrush}"
-                                                            Text="{x:Bind Role, Mode=OneWay}"
-                                                            Visibility="{x:Bind Role, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}" />
-                                                        <TextBlock
-                                                            FontSize="12"
-                                                            Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                                                            LineHeight="19"
-                                                            Text="{x:Bind Description, Mode=OneWay}"
-                                                            TextWrapping="Wrap"
-                                                            Visibility="{x:Bind Description, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}" />
-                                                        <ItemsControl Margin="0,6,0,0" ItemsSource="{x:Bind TagList, Mode=OneWay}">
-                                                            <ItemsControl.ItemsPanel>
-                                                                <ItemsPanelTemplate>
-                                                                    <StackPanel Orientation="Horizontal" />
-                                                                </ItemsPanelTemplate>
-                                                            </ItemsControl.ItemsPanel>
-                                                            <ItemsControl.ItemTemplate>
-                                                                <DataTemplate>
-                                                                    <Border
-                                                                        Margin="0,0,5,5"
-                                                                        Padding="8,2"
-                                                                        Background="{ThemeResource WenshuAccentSoftBrush}"
-                                                                        CornerRadius="12">
-                                                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource WenshuAccentBrush}" Text="{Binding}" />
-                                                                    </Border>
-                                                                </DataTemplate>
-                                                            </ItemsControl.ItemTemplate>
-                                                        </ItemsControl>
-                                                    </StackPanel>
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-
                                 <!-- 人物池（拖入轨道）：原型两列头像 chips -->
                                 <TextBlock
-                                    Margin="2,18,0,6"
+                                    Margin="2,0,0,6"
                                     FontSize="11.5"
                                     FontWeight="Bold"
                                     Foreground="{ThemeResource WenshuAccentBrush}"
@@ -658,6 +527,87 @@
                                     Foreground="{ThemeResource WenshuInkTertiaryBrush}"
                                     Text="按住人物拖到中央轨道区域即可生成对话片段"
                                     TextWrapping="Wrap" />
+
+                                <TextBlock
+                                    Margin="2,18,0,8"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                    Text="{x:Bind ViewModel.ChapterCharsHeader, Mode=OneWay}" />
+                                <TextBlock
+                                    Margin="0,4,0,10"
+                                    FontSize="11.5"
+                                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                    Text="本章暂无出场人物，可在「资源池」为角色勾选本章"
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind ViewModel.NoChapterCharacters, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.ChapterCharacters, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:Character">
+                                            <Border Style="{StaticResource WenshuSideCard}" CanDrag="True" DragStarting="OnPaletteDragStarting" Tag="{x:Bind Id, Mode=OneWay}" Tapped="OnCharCardTapped" RightTapped="OnCharCardRightTapped">
+                                                <StackPanel Orientation="Horizontal" Spacing="11">
+                                                    <Border
+                                                        Width="40"
+                                                        Height="40"
+                                                        VerticalAlignment="Top"
+                                                        Background="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}"
+                                                        CornerRadius="20">
+                                                        <Grid>
+                                                            <TextBlock
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="17"
+                                                                Foreground="White"
+                                                                Text="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource AvatarGlyph}}"
+                                                                Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource HasAvatar}}" />
+                                                            <TextBlock
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="15"
+                                                                FontWeight="Bold"
+                                                                Foreground="White"
+                                                                Text="{x:Bind Name, Mode=OneWay, Converter={StaticResource FirstChar}}"
+                                                                Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource NoAvatar}}" />
+                                                        </Grid>
+                                                    </Border>
+                                                    <StackPanel Width="170" Spacing="2">
+                                                        <TextBlock FontSize="13.5" FontWeight="Bold" Text="{x:Bind Name, Mode=OneWay}" />
+                                                        <TextBlock
+                                                            FontSize="11"
+                                                            Foreground="{ThemeResource WenshuAccentBrush}"
+                                                            Text="{x:Bind Role, Mode=OneWay}"
+                                                            Visibility="{x:Bind Role, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}" />
+                                                        <TextBlock
+                                                            FontSize="12"
+                                                            Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                                            LineHeight="19"
+                                                            Text="{x:Bind Description, Mode=OneWay}"
+                                                            TextWrapping="Wrap"
+                                                            Visibility="{x:Bind Description, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}" />
+                                                        <ItemsControl Margin="0,6,0,0" ItemsSource="{x:Bind TagList, Mode=OneWay}">
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <StackPanel Orientation="Horizontal" />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Border
+                                                                        Margin="0,0,5,5"
+                                                                        Padding="8,2"
+                                                                        Background="{ThemeResource WenshuAccentSoftBrush}"
+                                                                        CornerRadius="12">
+                                                                        <TextBlock FontSize="10.5" Foreground="{ThemeResource WenshuAccentBrush}" Text="{Binding}" />
+                                                                    </Border>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
 
                                 <!-- 本章关联事件 -->
                                 <TextBlock
@@ -783,45 +733,6 @@
                                 </ItemsControl>
                             </StackPanel>
 
-                            <!-- 设定词条 -->
-                            <StackPanel Visibility="{x:Bind ViewModel.SideTab, Mode=OneWay, Converter={StaticResource KeyEquals}, ConverterParameter=world}">
-                                <Button
-                                    HorizontalAlignment="Stretch"
-                                    Margin="0,0,0,10"
-                                    Background="Transparent"
-                                    BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
-                                    BorderThickness="1"
-                                    Command="{x:Bind ViewModel.AddTermCommand, Mode=OneWay}"
-                                    CornerRadius="8"
-                                    FontSize="12"
-                                    Style="{StaticResource WenshuToolbarQuiet}">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <FontIcon FontSize="13" Glyph="&#xE710;" />
-                                        <TextBlock Text="添加设定" />
-                                    </StackPanel>
-                                </Button>
-                                <ItemsControl ItemsSource="{x:Bind ViewModel.WorldTerms, Mode=OneWay}">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="m:WorldTerm">
-                                            <Border Style="{StaticResource WenshuSideCard}">
-                                                <StackPanel Spacing="5">
-                                                    <StackPanel Orientation="Horizontal" Spacing="7">
-                                                        <Ellipse Width="6" Height="6" Fill="{ThemeResource WenshuAccentBrush}" />
-                                                        <TextBlock FontSize="13" FontWeight="SemiBold" Text="{x:Bind Term, Mode=OneWay}" />
-                                                    </StackPanel>
-                                                    <TextBlock
-                                                        FontSize="12"
-                                                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                                                        LineHeight="19"
-                                                        Text="{x:Bind Description, Mode=OneWay}"
-                                                        TextWrapping="Wrap" />
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-
                             <!-- 笔记 -->
                             <StackPanel Visibility="{x:Bind ViewModel.SideTab, Mode=OneWay, Converter={StaticResource KeyEquals}, ConverterParameter=notes}">
                                 <Button
@@ -876,122 +787,20 @@
                                 </ItemsControl>
                             </StackPanel>
 
-                            <!-- 章节属性 -->
-                            <StackPanel
-                                Spacing="14"
-                                Visibility="{x:Bind ViewModel.SideTab, Mode=OneWay, Converter={StaticResource KeyEquals}, ConverterParameter=attrs}">
-                                <ComboBox
-                                    HorizontalAlignment="Stretch"
-                                    Header="章节状态"
-                                    ItemsSource="{x:Bind ViewModel.StatusOptions, Mode=OneWay}"
-                                    SelectedItem="{x:Bind ViewModel.CurrentChapter.Status, Mode=TwoWay}" />
-                                <ComboBox
-                                    HorizontalAlignment="Stretch"
-                                    Header="叙事视角 (POV)"
-                                    ItemsSource="{x:Bind ViewModel.PovOptions, Mode=OneWay}"
-                                    SelectedItem="{x:Bind ViewModel.CurrentChapter.Pov, Mode=TwoWay}" />
-                                <TextBox
-                                    Header="标签（逗号分隔）"
-                                    PlaceholderText="如：伏笔,回忆"
-                                    Text="{x:Bind ViewModel.CurrentChapter.Tags, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                <StackPanel Spacing="6">
-                                    <TextBlock
-                                        FontSize="11.5"
-                                        FontWeight="SemiBold"
-                                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                                        Text="本章字数" />
-                                    <ProgressBar
-                                        Height="8"
-                                        CornerRadius="4"
-                                        Maximum="5000"
-                                        Value="{x:Bind ViewModel.CurrentChapter.WordCount, Mode=OneWay}" />
-                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource WenshuInkTertiaryBrush}">
-                                        <Run Text="{x:Bind ViewModel.ChapterWordsText, Mode=OneWay}" />
-                                        <Run Text=" / 5,000 字（本章目标）" />
-                                    </TextBlock>
-                                </StackPanel>
-                                <TextBox
-                                    AcceptsReturn="True"
-                                    Height="110"
-                                    Header="章节备注"
-                                    PlaceholderText="记录本章待办：例如“结尾需要补一段环境描写”"
-                                    Text="{x:Bind ViewModel.CurrentChapter.Notes, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
                         </Grid>
                     </ScrollViewer>
                 </Grid>
             </Border>
         </Grid>
 
-        <!-- ———————— 状态栏 ———————— -->
-        <Grid
-            Grid.Row="2"
-            Height="30"
-            Padding="14,0"
-            Background="{ThemeResource WenshuPaneBrush}"
-            BorderBrush="{ThemeResource WenshuStrokeBrush}"
-            BorderThickness="0,1,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="18">
-                <TextBlock FontSize="11.5" Foreground="{ThemeResource WenshuInkSecondaryBrush}" VerticalAlignment="Center">
-                    <Run Text="本书 " /><Run FontWeight="SemiBold" Text="{x:Bind ViewModel.BookWordsText, Mode=OneWay}" /><Run Text=" 字" />
-                </TextBlock>
-                <TextBlock FontSize="11.5" Foreground="{ThemeResource WenshuInkSecondaryBrush}" VerticalAlignment="Center">
-                    <Run Text="本章 " /><Run FontWeight="SemiBold" Text="{x:Bind ViewModel.ChapterWordsText, Mode=OneWay}" /><Run Text=" 字" />
-                </TextBlock>
-                <TextBlock
-                    FontSize="11.5"
-                    VerticalAlignment="Center"
-                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                    Text="{x:Bind ViewModel.SaveStatus, Mode=OneWay}" />
-                <TextBlock
-                    FontSize="11.5"
-                    VerticalAlignment="Center"
-                    Foreground="{ThemeResource WenshuAccentBrush}"
-                    Text="{x:Bind ViewModel.TtsStatus, Mode=OneWay}" />
-            </StackPanel>
-            <StackPanel Grid.Column="4" HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
-                <Button
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Click="OnShowStats"
-                    Content="统计"
-                    FontSize="11.5"
-                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                    Padding="7,2" />
-                <Button
-                    Background="Transparent"
-                    BorderThickness="0"
-                    Click="OnShowHistory"
-                    Content="历史版本"
-                    FontSize="11.5"
-                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                    Padding="7,2" />
-                <TextBlock
-                    Margin="6,0,2,0"
-                    VerticalAlignment="Center"
-                    FontSize="11.5"
-                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
-                    Text="100%" />
-            </StackPanel>
-        </Grid>
-
         <!-- 原型 8.1 / 8.4：窗口级浮层（设计抽屉与关系编辑浮窗），覆盖三栏 -->
         <views:DesignDrawer
             x:Name="Drawer"
             Grid.Row="0"
-            Grid.RowSpan="3" />
+            Grid.RowSpan="2" />
         <views:RelationWindow
             x:Name="RelWindow"
             Grid.Row="0"
-            Grid.RowSpan="3" />
+            Grid.RowSpan="2" />
     </Grid>
 </Page>

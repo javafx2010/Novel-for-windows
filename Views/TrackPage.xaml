@@ -40,7 +40,6 @@
     <Grid RowSpacing="8" Margin="16,12,16,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -72,48 +71,19 @@
                 Spacing="5"
                 VerticalAlignment="Bottom">
                 <Button
-                    x:Name="BgmChip"
-                    Click="OnBgmChip"
-                    Content="场景 BGM"
-                    Foreground="{ThemeResource WenshuAccentBrush}"
-                    Style="{StaticResource TrackToolBtn}" />
-                <Button
                     x:Name="PlayBtn"
                     Click="OnPlayTrackTts"
                     Content="▶ 播放"
                     Foreground="{ThemeResource WenshuAccentBrush}"
                     Style="{StaticResource TrackToolBtn}" />
                 <Button Click="OnStopTts" Content="■" Style="{StaticResource TrackToolBtn}" />
-                <Button Click="OnInsertDialogue" Content="＋ 插入对话" Style="{StaticResource TrackToolBtn}" />
-                <Button Click="OnZoomOut" Content="−" Style="{StaticResource TrackToolBtn}" />
-                <TextBlock
-                    x:Name="ZoomLabel"
-                    MinWidth="38"
-                    VerticalAlignment="Center"
-                    FontSize="11.5"
-                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                    Text="100%"
-                    TextAlignment="Center" />
-                <Button Click="OnZoomIn" Content="＋" Style="{StaticResource TrackToolBtn}" />
                 <Button Click="OnAddLane" Content="＋ 新建轨道" Style="{StaticResource TrackToolBtn}" />
             </StackPanel>
         </Grid>
 
-        <!-- 检查条（原型 #trackInspect）：无选中显示引导，选中后编辑片段属性 -->
-        <Border
-            x:Name="InspectBar"
-            Grid.Row="1"
-            MinHeight="58"
-            Padding="10,6"
-            HorizontalAlignment="Stretch"
-            Background="{ThemeResource WenshuCardBrush}"
-            BorderBrush="{ThemeResource WenshuStrokeBrush}"
-            BorderThickness="1"
-            CornerRadius="10" />
-
         <!-- 轨道画布 -->
         <Border
-            Grid.Row="2"
+            Grid.Row="1"
             Padding="0"
             Background="{ThemeResource WenshuCardBrush}"
             BorderBrush="{ThemeResource WenshuStrokeBrush}"

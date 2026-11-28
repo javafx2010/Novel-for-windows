@@ -218,7 +218,8 @@ namespace Novel.ViewModels
         {
             // 从本地偏好数据库恢复上次工作现场；无记录时载入示例书稿
             var prefs = PreferencesService.Current;
-            SideTab = prefs.LastSideTab;
+            // 侧栏只保留「本章」「笔记」，历史偏好中的 world/attrs 归一到本章，避免右栏空白
+            SideTab = prefs.LastSideTab is "chars" or "notes" ? prefs.LastSideTab : "chars";
             var last = ProjectService.TryLoadFromPath(prefs.LastProjectPath);
             if (last is not null)
             {
@@ -1297,15 +1298,22 @@ namespace Novel.ViewModels
         }
 
         [RelayCommand]
-        private async Task AddSceneAsync()
+        private async Task AddSceneAsync() => await CreateSceneAsync();
+
+        /// <summary>
+        /// 弹出「新建场景」对话框，返回新建的场景（取消返回 null）。
+        /// 传入 chapterId 时在关联章节选择器中预选该章节，供轨道场景带「新建场景」直接关联本章。
+        /// </summary>
+        public async Task<Scene?> CreateSceneAsync(Guid? chapterId = null)
         {
             var scene = new Scene { Color = Palette[1] };
-            if (await EditSceneDialogAsync(scene, "新建场景") == "saved")
-            {
-                Scenes.Add(scene);
-                RefreshPoolRefs();
-                SaveStatus = "未保存";
-            }
+            if (chapterId is { } id) scene.ChapterIds.Add(id);
+            if (await EditSceneDialogAsync(scene, "新建场景") != "saved") return null;
+            Scenes.Add(scene);
+            RefreshPoolRefs();
+            RefreshChapterSide();
+            SaveStatus = "未保存";
+            return scene;
         }
 
         /// <summary>「设计」→ 右侧滑入场景设计抽屉（原型 7.4 / 8.1）。</summary>

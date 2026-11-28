@@ -269,22 +269,6 @@ namespace Novel
             await dialog.ShowAsync();
         }
 
-        private async void OnShowHistory(object sender, RoutedEventArgs e)
-        {
-            var dialog = new ContentDialog
-            {
-                Title = "历史版本",
-                PrimaryButtonText = "关闭",
-                XamlRoot = App.Window.Content.XamlRoot,
-                Content = new TextBlock
-                {
-                    TextWrapping = TextWrapping.Wrap,
-                    Text = "应用每 30 秒自动保存一次，每次保存都是一个可回退的存档点；如需回到较早版本，可定期用「文件 → 另存」保留阶段性书稿。",
-                },
-            };
-            await dialog.ShowAsync();
-        }
-
         private void OnExport(object sender, RoutedEventArgs e) =>
             ViewModel.ExportCommand.Execute(null);
 

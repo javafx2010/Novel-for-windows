@@ -15,6 +15,11 @@ namespace Novel.Views
         {
             InitializeComponent();
             NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
+            // 页签可能由其他视图（如轨道场景带右键菜单）切换，缓存页面需在属性变化时刷新
+            ViewModel.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MainViewModel.PoolView)) UpdatePoolVisibility();
+            };
             UpdatePoolVisibility();
         }
 
