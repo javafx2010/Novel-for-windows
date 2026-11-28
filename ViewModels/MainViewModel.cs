@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Novel.Models;
@@ -269,10 +270,20 @@ namespace Novel.ViewModels
             var chapterTitles = project.Volumes
                 .SelectMany(v => v.Chapters)
                 .ToDictionary(c => c.Id, c => c.Title);
+            var volumeTitles = project.Volumes.ToDictionary(v => v.Id, v => v.Title);
             foreach (var e in project.TimelineEvents)
             {
-                e.ChapterRef = e.ChapterId is { } id && chapterTitles.TryGetValue(id, out var title)
-                    ? $"→ {title}"
+                if (e.ChapterIds.Count == 0 && e.ChapterId is { } legacyId)
+                {
+                    e.ChapterIds.Add(legacyId); // 旧数据迁移到多章节字段
+                }
+                e.ChapterRef = e.EffectiveChapterIds.Count > 0
+                    ? "→ " + string.Join(" / ", e.EffectiveChapterIds
+                        .Where(chapterTitles.ContainsKey)
+                        .Select(id => chapterTitles[id]))
+                    : "";
+                e.VolumeTitle = e.VolumeId is { } vid && volumeTitles.TryGetValue(vid, out var vTitle)
+                    ? vTitle
                     : "";
                 TimelineEvents.Add(e);
             }
@@ -292,6 +303,7 @@ namespace Novel.ViewModels
             RebuildTree();
             SearchResults.Clear();
             SearchInput = "";
+            RefreshPoolRefs();
             RefreshCounts();
             SaveStatus = filePath is null ? "示例书稿" : "已打开";
         }
@@ -346,6 +358,81 @@ namespace Novel.ViewModels
             CurrentChapter = chapter;
             CurrentViewKey = "editor";
             PersistPrefs();
+        }
+
+        // ———— 资源池（角色池 / 事件池） ————
+
+        /// <summary>资源池子页签：chars = 角色池，events = 事件池。</summary>
+        [ObservableProperty]
+        private string _poolView = "chars";
+
+        /// <summary>当前高亮的资源池卡片 Id（跳转定位用）。</summary>
+        [ObservableProperty]
+        private Guid _activePoolCardId = Guid.Empty;
+
+        /// <summary>资源池 → 编辑器：按章节 Id 跳转。</summary>
+        public void OpenChapterById(Guid id)
+        {
+            var chapter = Volumes.SelectMany(v => v.Chapters).FirstOrDefault(c => c.Id == id);
+            if (chapter is not null) OpenChapter(chapter);
+        }
+
+        /// <summary>资源池内部跳转：切到指定子页签并高亮卡片。</summary>
+        public void FocusPoolCard(string view, Guid id)
+        {
+            PoolView = view;
+            ActivePoolCardId = id;
+        }
+
+        /// <summary>事件 / 角色变更后刷新资源池展示文本与跳转标签。</summary>
+        public void RefreshPoolRefs()
+        {
+            var chapterTitles = Volumes.SelectMany(v => v.Chapters).ToDictionary(c => c.Id, c => c.Title);
+            var volumeTitles = Volumes.ToDictionary(v => v.Id, v => v.Title);
+            var chapterVolume = Volumes
+                .SelectMany(v => v.Chapters.Select(c => (c.Id, v.Title)))
+                .ToDictionary(x => x.Item1, x => x.Item2);
+
+            foreach (var e in TimelineEvents)
+            {
+                e.ChapterRef = e.EffectiveChapterIds.Count > 0
+                    ? "→ " + string.Join(" / ", e.EffectiveChapterIds
+                        .Where(chapterTitles.ContainsKey)
+                        .Select(id => chapterTitles[id]))
+                    : "";
+                e.VolumeTitle = e.VolumeId is { } vid && volumeTitles.TryGetValue(vid, out var title)
+                    ? title
+                    : "";
+                e.CharacterChips = Characters
+                    .Where(c => e.CharacterIds.Contains(c.Id))
+                    .Select(c => new PoolChip(c.Id, c.Name))
+                    .ToList();
+                e.ChapterChips = e.EffectiveChapterIds
+                    .Where(chapterTitles.ContainsKey)
+                    .Select(id => new PoolChip(id, chapterTitles[id]))
+                    .ToList();
+            }
+
+            foreach (var character in Characters)
+            {
+                var volumeCount = character.ChapterIds
+                    .Select(id => chapterVolume.TryGetValue(id, out var t) ? t : "")
+                    .Where(t => t.Length > 0)
+                    .Distinct()
+                    .Count();
+                var chapterCount = character.ChapterIds.Count;
+                var eventCount = TimelineEvents.Count(ev => ev.CharacterIds.Contains(character.Id));
+                character.StatsText = $"参演 {volumeCount} 卷 / {chapterCount} 章 · 参与 {eventCount} 个事件";
+                character.EventChips = TimelineEvents
+                    .Where(ev => ev.CharacterIds.Contains(character.Id))
+                    .Select(ev => new PoolChip(ev.Id, ev.DisplayTitle))
+                    .ToList();
+                character.ChapterChips = character.ChapterIds
+                    .Where(chapterTitles.ContainsKey)
+                    .Select(id => new PoolChip(id, chapterTitles[id]))
+                    .ToList();
+            }
+            OnPropertyChanged(nameof(TimelineEvents));
         }
 
         [RelayCommand]
@@ -441,27 +528,21 @@ namespace Novel.ViewModels
                 ? "未命名小说"
                 : string.Join('_', Project.Title.Split(invalid, StringSplitOptions.RemoveEmptyEntries));
             picker.SuggestedFileName = safe;
+            picker.FileTypeChoices.Add("EPUB 电子书", new List<string> { ".epub" });
+            picker.FileTypeChoices.Add("Word 文档", new List<string> { ".docx" });
             picker.FileTypeChoices.Add("文本文件", new List<string> { ".txt" });
 
             var file = await picker.PickSaveFileAsync();
             if (file is null) return;
 
-            var sb = new StringBuilder();
-            sb.AppendLine(Project.Title);
-            if (!string.IsNullOrWhiteSpace(Project.Author)) sb.AppendLine($"作者：{Project.Author}");
-            sb.AppendLine();
-            foreach (var v in Volumes)
+            foreach (var volume in Volumes)
             {
-                sb.AppendLine(v.Title);
-                foreach (var c in v.Chapters)
+                foreach (var chapter in volume.Chapters)
                 {
-                    c.EnsurePlainText();
-                    sb.AppendLine(c.Title);
-                    sb.AppendLine(c.PlainText.Replace("\r", "").Replace("\n", Environment.NewLine));
-                    sb.AppendLine();
+                    chapter.EnsurePlainText();
                 }
             }
-            await Windows.Storage.FileIO.WriteTextAsync(file, sb.ToString());
+            await Services.ExportService.ExportAsync(file.Path, CollectProject(), Volumes.ToList());
             SaveStatus = $"已导出 {DateTime.Now:HH:mm}";
         }
 
@@ -497,6 +578,337 @@ namespace Novel.ViewModels
         {
             if (note is null) return;
             Notes.Remove(note);
+            SaveStatus = "未保存";
+        }
+
+        // ———— 资源池命令（角色池 / 事件池） ————
+
+        private static readonly string[] Palette =
+            { "#5B5BD6", "#2E9E6B", "#D98A2B", "#E5484D", "#B8578F", "#5A6B7D" };
+
+        /// <summary>色板行：点击选择颜色。</summary>
+        private static StackPanel BuildPalette(string initial, out Action<string> apply)
+        {
+            var chosen = initial;
+            StackPanel row = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+            Button? first = null;
+            var buttons = new List<(Button Btn, string Hex)>();
+            foreach (var hex in Palette)
+            {
+                var btn = new Button
+                {
+                    Tag = hex,
+                    Width = 44,
+                    Height = 26,
+                    CornerRadius = new CornerRadius(6),
+                    Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(HexColor(hex)),
+                };
+                buttons.Add((btn, hex));
+                row.Children.Add(btn);
+            }
+            void Mark(string hex)
+            {
+                chosen = hex;
+                foreach (var (btn, h) in buttons)
+                {
+                    btn.BorderThickness = h == hex ? new Thickness(2.5) : new Thickness(1);
+                }
+            }
+            foreach (var (btn, hex) in buttons)
+            {
+                btn.Click += (_, _) => Mark(hex);
+            }
+            Mark(initial);
+            apply = hex => Mark(hex);
+            return row;
+        }
+
+        private static Windows.UI.Color HexColor(string hex)
+        {
+            var value = (hex ?? "").TrimStart('#');
+            if (value.Length == 6
+                && byte.TryParse(value[..2], System.Globalization.NumberStyles.HexNumber, null, out var r)
+                && byte.TryParse(value.Substring(2, 2), System.Globalization.NumberStyles.HexNumber, null, out var g)
+                && byte.TryParse(value.Substring(4, 2), System.Globalization.NumberStyles.HexNumber, null, out var b))
+            {
+                return Windows.UI.Color.FromArgb(255, r, g, b);
+            }
+            return Windows.UI.Color.FromArgb(255, 105, 105, 105);
+        }
+
+        /// <summary>按卷分组的章节多选 chips；返回面板并同步 draft。</summary>
+        private StackPanel BuildChapterPicker(List<Guid> draft)
+        {
+            var root = new StackPanel { Spacing = 8 };
+            foreach (var volume in Volumes)
+            {
+                root.Children.Add(new TextBlock
+                {
+                    Text = volume.Title,
+                    FontSize = 11.5,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = AppBrush("WenshuInkSecondaryBrush"),
+                    Margin = new Thickness(0, 2, 0, 0),
+                });
+                var chips = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 6,
+                };
+                foreach (var chapter in volume.Chapters)
+                {
+                    var toggle = new ToggleButton
+                    {
+                        Content = chapter.Title,
+                        Tag = chapter.Id,
+                        IsChecked = draft.Contains(chapter.Id),
+                        CornerRadius = new CornerRadius(10),
+                        Padding = new Thickness(9, 4, 9, 5),
+                        FontSize = 11.5,
+                        MinHeight = 0,
+                    };
+                    toggle.Click += (_, _) =>
+                    {
+                        if (toggle.Tag is not Guid id) return;
+                        if (draft.Contains(id)) draft.Remove(id); else draft.Add(id);
+                    };
+                    chips.Children.Add(toggle);
+                }
+                root.Children.Add(chips);
+            }
+            return root;
+        }
+
+        /// <summary>角色多选 chips（颜色标记），同步 draft。</summary>
+        private StackPanel BuildCharacterPicker(List<Guid> draft)
+        {
+            var chips = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+            };
+            foreach (var character in Characters)
+            {
+                var toggle = new ToggleButton
+                {
+                    Content = character.Name,
+                    Tag = character.Id,
+                    IsChecked = draft.Contains(character.Id),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(9, 4, 9, 5),
+                    FontSize = 11.5,
+                    MinHeight = 0,
+                };
+                toggle.Click += (_, _) =>
+                {
+                    if (toggle.Tag is not Guid id) return;
+                    if (draft.Contains(id)) draft.Remove(id); else draft.Add(id);
+                };
+                chips.Children.Add(toggle);
+            }
+            return chips;
+        }
+
+        private static Microsoft.UI.Xaml.Media.Brush AppBrush(string key) =>
+            Application.Current.Resources.TryGetValue(key, out var v) && v is Microsoft.UI.Xaml.Media.Brush b
+                ? b
+                : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Gray);
+
+        [RelayCommand]
+        private async Task EditCharacterAsync(Character? character)
+        {
+            if (character is null) return;
+            var name = new TextBox { PlaceholderText = "姓名", Text = character.Name };
+            var role = new TextBox { PlaceholderText = "身份", Text = character.Role };
+            var desc = new TextBox
+            {
+                PlaceholderText = "人物简介…",
+                AcceptsReturn = true,
+                Height = 100,
+                TextWrapping = TextWrapping.Wrap,
+                Text = character.Description,
+            };
+            var tags = new TextBox { PlaceholderText = "标签（逗号分隔）", Text = character.Tags };
+            var palette = BuildPalette(character.Color, out var applyColor);
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(name);
+            panel.Children.Add(role);
+            panel.Children.Add(desc);
+            panel.Children.Add(tags);
+            panel.Children.Add(new TextBlock { Text = "颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(palette);
+
+            var dialog = new ContentDialog
+            {
+                Title = $"设计 · {character.Name}",
+                PrimaryButtonText = "保存",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = panel,
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+            character.Name = name.Text.Trim();
+            character.Role = role.Text.Trim();
+            character.Description = desc.Text.Trim();
+            character.Tags = tags.Text.Trim();
+            character.Color = chosenColor(palette);
+            PovOptions.Remove(character.Name);
+            PovOptions.Add(character.Name);
+            RefreshPoolRefs();
+            SaveStatus = "未保存";
+            // 原型演示辅助：获取最终选中色
+            static string chosenColor(StackPanel row) =>
+                row.Children.OfType<Button>()
+                    .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? "#5B5BD6";
+        }
+
+        [RelayCommand]
+        private async Task AddEventAsync()
+        {
+            var e = new TimelineEvent { Color = Palette[0] };
+            if (await EditEventDialogAsync(e, "新建事件"))
+            {
+                TimelineEvents.Insert(0, e);
+                RefreshPoolRefs();
+                SaveStatus = "未保存";
+            }
+        }
+
+        [RelayCommand]
+        private async Task EditEventAsync(TimelineEvent? e)
+        {
+            if (e is null) return;
+            if (await EditEventDialogAsync(e, $"设计 · {e.DisplayTitle}"))
+            {
+                RefreshPoolRefs();
+                SaveStatus = "未保存";
+            }
+        }
+
+        private async Task<bool> EditEventDialogAsync(TimelineEvent e, string title)
+        {
+            var titleBox = new TextBox { PlaceholderText = "事件标题", Text = e.Title };
+            var date = new TextBox { PlaceholderText = "故事内日期，如：星历 2147.03.12", Text = e.Date };
+            var type = new ComboBox
+            {
+                ItemsSource = TimelineEvent.ETypes,
+                SelectedItem = TimelineEvent.ETypes.Contains(e.EType) ? e.EType : TimelineEvent.ETypes[0],
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            var desc = new TextBox
+            {
+                PlaceholderText = "事件概述…",
+                AcceptsReturn = true,
+                Height = 90,
+                TextWrapping = TextWrapping.Wrap,
+                Text = e.Text,
+            };
+            var volume = new ComboBox
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                ItemsSource = Volumes.Select(v => v.Title).ToList(),
+                SelectedIndex = e.VolumeId is { } vid
+                    ? Volumes.IndexOf(Volumes.FirstOrDefault(v => v.Id == vid))
+                    : 0,
+            };
+            var palette = BuildPalette(e.Color, out var _);
+
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(titleBox);
+            panel.Children.Add(date);
+            panel.Children.Add(type);
+            panel.Children.Add(volume);
+            panel.Children.Add(desc);
+            panel.Children.Add(new TextBlock { Text = "颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(palette);
+
+            var dialog = new ContentDialog
+            {
+                Title = title,
+                PrimaryButtonText = "保存",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new ScrollViewer
+                {
+                    MaxHeight = 480,
+                    Content = panel,
+                },
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return false;
+
+            e.Title = titleBox.Text.Trim();
+            e.Date = date.Text.Trim();
+            e.EType = type.SelectedItem as string ?? "";
+            e.Text = desc.Text.Trim();
+            e.Color = palette.Children.OfType<Button>()
+                .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? e.Color;
+            var volIndex = volume.SelectedIndex;
+            e.VolumeId = volIndex >= 0 && volIndex < Volumes.Count ? Volumes[volIndex].Id : null;
+            return true;
+        }
+
+        [RelayCommand]
+        private async Task LinkEventAsync(TimelineEvent? e)
+        {
+            if (e is null) return;
+            var charDraft = e.CharacterIds.ToList();
+            var chapterDraft = e.EffectiveChapterIds.ToList();
+
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(new TextBlock { Text = "关联角色", FontSize = 12, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(BuildCharacterPicker(charDraft));
+            panel.Children.Add(new TextBlock { Text = "关联章节", FontSize = 12, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(BuildChapterPicker(chapterDraft));
+
+            var dialog = new ContentDialog
+            {
+                Title = $"关联 · {e.DisplayTitle}",
+                PrimaryButtonText = "保存",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new ScrollViewer { MaxHeight = 460, Content = panel },
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+            e.CharacterIds = charDraft;
+            e.ChapterIds = chapterDraft;
+            if (e.ChapterIds.Count > 0) e.ChapterId = e.ChapterIds[0];
+            RefreshPoolRefs();
+            SaveStatus = "未保存";
+        }
+
+        [RelayCommand]
+        private async Task LinkCharacterAsync(Character? character)
+        {
+            if (character is null) return;
+            var chapterDraft = character.ChapterIds.ToList();
+
+            var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = "勾选该角色出场的章节（参演）",
+                FontSize = 12,
+                Foreground = AppBrush("WenshuInkSecondaryBrush"),
+            });
+            panel.Children.Add(BuildChapterPicker(chapterDraft));
+
+            var dialog = new ContentDialog
+            {
+                Title = $"关联 · {character.Name}",
+                PrimaryButtonText = "保存",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new ScrollViewer { MaxHeight = 460, Content = panel },
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+            character.ChapterIds = chapterDraft;
+            RefreshPoolRefs();
             SaveStatus = "未保存";
         }
 

@@ -43,6 +43,7 @@ namespace Novel
                 "timeline" => typeof(Views.TimelinePage),
                 "search" => typeof(Views.SearchPage),
                 "relations" => typeof(Views.RelationsPage),
+                "pool" => typeof(Views.PoolPage),
                 _ => typeof(Views.EditorPage),
             };
             if (ViewFrame.Content?.GetType() != pageType) ViewFrame.Navigate(pageType);

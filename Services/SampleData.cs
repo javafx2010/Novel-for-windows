@@ -144,10 +144,30 @@ namespace Novel.Services
                 },
                 TimelineEvents =
                 {
-                    new TimelineEvent { Date = "星历 2147.03.12 · 深夜", Text = "陨星坠落在旧城西侧荒原，林深在钟楼下目击全程，收音机中首次出现计数声。", ChapterId = c1.Id },
-                    new TimelineEvent { Date = "星历 2147.03.12 · 同夜", Text = "苏晚在三百公里外的观测站记录到引力扰动，曲线随后彻底归于平静。", ChapterId = c2.Id },
-                    new TimelineEvent { Date = "星历 2147.03.15",        Text = "林深收到母亲十年前寄出的信，邮戳日期在坠星之后，信中提到“拾荒者会来敲门”。", ChapterId = c3.Id },
-                    new TimelineEvent { Date = "星历 2147.03.18",        Text = "顾砚调阅联邦档案，发现旧城七十年来共记录了十一次“时间停摆”。", ChapterId = c4.Id },
+                    new TimelineEvent
+                    {
+                        Title = "陨星坠向荒原", Date = "星历 2147.03.12 · 深夜", Color = "#5B5BD6", EType = "导火索",
+                        Text = "陨星坠落在旧城西侧荒原，全城钟表停摆，林深的收音机里出现计数声。",
+                        VolumeId = null, ChapterIds = { c1.Id }, CharacterIds = { lin.Id },
+                    },
+                    new TimelineEvent
+                    {
+                        Title = "引力异常记录", Date = "星历 2147.03.12 · 同夜", Color = "#2E9E6B", EType = "转折点",
+                        Text = "苏晚在观测站记录到引力扰动，曲线随后彻底归于平静；她违规保存了原始数据。",
+                        VolumeId = null, ChapterIds = { c2.Id }, CharacterIds = { su.Id },
+                    },
+                    new TimelineEvent
+                    {
+                        Title = "错位的来信", Date = "星历 2147.03.15", Color = "#D98A2B", EType = "伏笔",
+                        Text = "林深在废品站旧邮筒发现母亲十年前寄出的信，邮戳日期却在坠星之后。",
+                        VolumeId = null, ChapterIds = { c3.Id }, CharacterIds = { lin.Id, mu.Id, zhou.Id },
+                    },
+                    new TimelineEvent
+                    {
+                        Title = "档案 JC-1147", Date = "星历 2147.03.18", Color = "#5A6B7D", EType = "日常铺垫",
+                        Text = "顾砚调阅联邦档案，发现旧城七十年来共十一次“时间停摆”记录，其中一页被人撕去。",
+                        VolumeId = null, ChapterIds = { c4.Id }, CharacterIds = { gu.Id, mu.Id },
+                    },
                 },
                 DailyGoal = 2000,
                 TodayBase = 1240,

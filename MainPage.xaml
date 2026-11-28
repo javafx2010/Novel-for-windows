@@ -344,6 +344,12 @@
                                 <TextBlock VerticalAlignment="Center" Text="人物关系" />
                             </StackPanel>
                         </Button>
+                        <Button Click="OnTabClick" Style="{StaticResource WenshuToolbarQuiet}" Tag="pool">
+                            <StackPanel Height="40" Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="14" Glyph="&#xE71D;" />
+                                <TextBlock VerticalAlignment="Center" Text="资源池" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
 

@@ -45,6 +45,17 @@ namespace Novel.Views
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MainViewModel.ActiveRelationIndex)) BuildGraph();
+            if (e.PropertyName == nameof(MainViewModel.TimelineEvents)) BuildGraph();
+        }
+
+        private bool IsEventMode => ModeEvent?.IsChecked == true;
+
+        private void OnGraphModeClick(object sender, RoutedEventArgs e)
+        {
+            // 两个模式按钮互斥
+            ModeChar.IsChecked = sender == ModeChar;
+            ModeEvent.IsChecked = sender == ModeEvent;
+            BuildGraph();
         }
 
         private void OnRelationClick(object sender, RoutedEventArgs e)
@@ -70,6 +81,12 @@ namespace Novel.Views
         private void BuildGraph()
         {
             Graph.Children.Clear();
+
+            if (IsEventMode)
+            {
+                BuildEventGraph();
+                return;
+            }
 
             var nodeById = ViewModel.Characters.ToDictionary(c => c.Id, c => c);
             var highlight = ViewModel.ActiveRelationIndex >= 0 ? ViewModel.ActiveRelationIndex : -1;
@@ -136,61 +153,145 @@ namespace Novel.Views
                     && !ViewModel.Relationships.Any(r =>
                         (r.FromId == character.Id || r.ToId == character.Id)
                         && ViewModel.Relationships.IndexOf(r) == highlight);
+                DrawCharacterNode(character, dimmed);
+            }
+        }
 
-                var color = HexColor(character.Color, Color.FromArgb(255, 91, 91, 214));
-                var node = new StackPanel
-                {
-                    Width = 84,
-                    Opacity = dimmed ? 0.3 : 1,
-                    ManipulationMode = ManipulationModes.TranslateX | ManipulationModes.TranslateY,
-                };
-                var circle = new Ellipse
-                {
-                    Width = 62,
-                    Height = 62,
-                    Fill = new SolidColorBrush(color),
-                    Stroke = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
-                    StrokeThickness = 3,
-                };
-                var nameText = new TextBlock
-                {
-                    Text = character.Name,
-                    FontSize = 12.5,
-                    FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                    Foreground = new SolidColorBrush(GColors.White),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    MaxLines = 1,
-                    TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
-                };
-                var circleGrid = new Grid { Width = 62, Height = 62 };
-                circleGrid.Children.Add(circle);
-                circleGrid.Children.Add(nameText);
-                node.Children.Add(circleGrid);
+        /// <summary>事件 → 人物图：事件节点连线到其出场角色。</summary>
+        private void BuildEventGraph()
+        {
+            var nodeById = ViewModel.Characters.ToDictionary(c => c.Id, c => c);
 
-                if (!string.IsNullOrWhiteSpace(character.Role))
+            // 角色节点（沿用人物关系图坐标）
+            foreach (var character in ViewModel.Characters)
+            {
+                DrawCharacterNode(character, false);
+            }
+
+            // 事件节点：三列自动布局
+            const double colWidth = 240;
+            const double rowHeight = 110;
+            var index = 0;
+            foreach (var evt in ViewModel.TimelineEvents)
+            {
+                var col = index % 3;
+                var row = index / 3;
+                var x = 120 + col * colWidth;
+                var y = 70 + row * rowHeight;
+
+                var color = HexColor(evt.Color, Color.FromArgb(255, 91, 91, 214));
+
+                // 连线（先画线）
+                foreach (var cid in evt.CharacterIds)
                 {
-                    node.Children.Add(new TextBlock
+                    if (!nodeById.TryGetValue(cid, out var character)) continue;
+                    var line = new Line
                     {
-                        Text = character.Role,
-                        FontSize = 10,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        TextAlignment = Microsoft.UI.Xaml.TextAlignment.Center,
-                        Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(Color.FromArgb(255, 154, 161, 173)),
-                        MaxLines = 1,
-                        TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
-                    });
+                        X1 = x + 62,
+                        Y1 = y + 26,
+                        X2 = character.X,
+                        Y2 = character.Y,
+                        Stroke = new SolidColorBrush(color),
+                        StrokeThickness = 1.6,
+                        Opacity = 0.7,
+                    };
+                    Graph.Children.Add(line);
                 }
 
-                Canvas.SetLeft(node, character.X - 42);
-                Canvas.SetTop(node, character.Y - 34);
-                Canvas.SetZIndex(node, 2);
+                // 事件节点
+                var node = new Border
+                {
+                    Width = 124,
+                    Padding = new Thickness(10, 8, 10, 9),
+                    CornerRadius = new CornerRadius(12),
+                    Background = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
+                    BorderBrush = new SolidColorBrush(color),
+                    BorderThickness = new Thickness(1.6),
+                };
+                var stack = new StackPanel { Spacing = 3 };
+                stack.Children.Add(new TextBlock
+                {
+                    Text = evt.Date,
+                    FontSize = 9.5,
+                    Foreground = new SolidColorBrush(color),
+                    TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
+                });
+                stack.Children.Add(new TextBlock
+                {
+                    Text = evt.DisplayTitle,
+                    FontSize = 11.5,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Foreground = ThemeBrush("WenshuInkBrush") ?? new SolidColorBrush(GColors.Black),
+                    MaxLines = 2,
+                    TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
+                    TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                });
+                node.Child = stack;
 
-                node.ManipulationDelta += OnNodeDragDelta;
-                node.ManipulationCompleted += (_, _) => BuildGraph();
-                node.DataContext = character;
+                Canvas.SetLeft(node, x);
+                Canvas.SetTop(node, y);
+                Canvas.SetZIndex(node, 2);
                 Graph.Children.Add(node);
+                index++;
             }
+        }
+
+        /// <summary>绘制角色节点（两种模式共用）。</summary>
+        private void DrawCharacterNode(Character character, bool dimmed)
+        {
+            var color = HexColor(character.Color, Color.FromArgb(255, 91, 91, 214));
+            var node = new StackPanel
+            {
+                Width = 84,
+                Opacity = dimmed ? 0.3 : 1,
+                ManipulationMode = ManipulationModes.TranslateX | ManipulationModes.TranslateY,
+            };
+            var circle = new Ellipse
+            {
+                Width = 62,
+                Height = 62,
+                Fill = new SolidColorBrush(color),
+                Stroke = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
+                StrokeThickness = 3,
+            };
+            var nameText = new TextBlock
+            {
+                Text = character.Name,
+                FontSize = 12.5,
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                Foreground = new SolidColorBrush(GColors.White),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxLines = 1,
+                TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
+            };
+            var circleGrid = new Grid { Width = 62, Height = 62 };
+            circleGrid.Children.Add(circle);
+            circleGrid.Children.Add(nameText);
+            node.Children.Add(circleGrid);
+
+            if (!string.IsNullOrWhiteSpace(character.Role))
+            {
+                node.Children.Add(new TextBlock
+                {
+                    Text = character.Role,
+                    FontSize = 10,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextAlignment = Microsoft.UI.Xaml.TextAlignment.Center,
+                    Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(Color.FromArgb(255, 154, 161, 173)),
+                    MaxLines = 1,
+                    TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
+                });
+            }
+
+            Canvas.SetLeft(node, character.X - 42);
+            Canvas.SetTop(node, character.Y - 34);
+            Canvas.SetZIndex(node, 2);
+
+            node.ManipulationDelta += OnNodeDragDelta;
+            node.ManipulationCompleted += (_, _) => BuildGraph();
+            node.DataContext = character;
+            Graph.Children.Add(node);
         }
 
         private void OnNodeDragDelta(object sender, ManipulationDeltaRoutedEventArgs e)

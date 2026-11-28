@@ -82,6 +82,21 @@ namespace Novel.Models
         }
     }
 
+    /// <summary>资源池卡片上的可点击标签（跳转到角色 / 事件 / 章节）。</summary>
+    public partial class PoolChip : ObservableObject
+    {
+        public PoolChip(Guid id, string label)
+        {
+            Id = id;
+            _label = label;
+        }
+
+        public Guid Id { get; }
+
+        [ObservableProperty]
+        private string _label;
+    }
+
     /// <summary>人物（关系图节点）。</summary>
     public partial class Character : ObservableObject
     {
@@ -104,6 +119,24 @@ namespace Novel.Models
             .ToArray();
 
         partial void OnTagsChanged(string value) => OnPropertyChanged(nameof(TagList));
+
+        /// <summary>参演章节（资源池「关联」维护）。</summary>
+        public List<Guid> ChapterIds { get; set; } = new();
+
+        /// <summary>资源池统计文案（不序列化，装载 / 变更时计算）。</summary>
+        [JsonIgnore]
+        [ObservableProperty]
+        private string _statsText = "";
+
+        /// <summary>关联事件 chips（不序列化）。</summary>
+        [JsonIgnore]
+        [ObservableProperty]
+        private List<PoolChip> _eventChips = new();
+
+        /// <summary>参演章节 chips（不序列化）。</summary>
+        [JsonIgnore]
+        [ObservableProperty]
+        private List<PoolChip> _chapterChips = new();
 
         /// <summary>关系图节点坐标。</summary>
         public double X { get; set; }
@@ -149,20 +182,83 @@ namespace Novel.Models
         public DateTime CreatedAt { get; set; } = DateTime.Now;
     }
 
-    /// <summary>故事内时间线事件。</summary>
+    /// <summary>故事事件（时间线 + 事件池共用）。</summary>
     public partial class TimelineEvent : ObservableObject
     {
         public Guid Id { get; set; } = Guid.NewGuid();
 
         [ObservableProperty] private string _date = "";
+
+        /// <summary>事件标题；旧数据为空时回退到 Text 前 12 字。</summary>
+        [ObservableProperty] private string _title = "";
+
+        /// <summary>事件类型（日常铺垫 / 导火索 / 伏笔 / 转折点 / 高潮 / 结局收束）。</summary>
+        [ObservableProperty] private string _eType = "";
+
+        /// <summary>概述（旧数据兼容：Text 即概述）。</summary>
         [ObservableProperty] private string _text = "";
 
-        /// <summary>关联章节（可空）。</summary>
+        /// <summary>徽章 / 连线颜色（#RRGGBB）。</summary>
+        [ObservableProperty] private string _color = "#5B5BD6";
+
+        /// <summary>归属分卷。</summary>
+        public Guid? VolumeId { get; set; }
+
+        /// <summary>关联章节（可空；旧数据兼容）。</summary>
         public Guid? ChapterId { get; set; }
+
+        /// <summary>关联角色。</summary>
+        public List<Guid> CharacterIds { get; set; } = new();
+
+        /// <summary>关联章节（多选）。</summary>
+        public List<Guid> ChapterIds { get; set; } = new();
+
+        [ObservableProperty] private string _cause = "";
+        [ObservableProperty] private string _process = "";
+        [ObservableProperty] private string _result = "";
+        [ObservableProperty] private string _foreshadow = "";
+        [ObservableProperty] private string _mood = "";
 
         /// <summary>关联章节展示文本（不序列化，装载时填充）。</summary>
         [JsonIgnore]
         public string ChapterRef { get; set; } = "";
+
+        /// <summary>归属分卷展示文本（不序列化，装载时填充）。</summary>
+        [JsonIgnore]
+        public string VolumeTitle { get; set; } = "";
+
+        /// <summary>关联角色 chips（不序列化，装载 / 变更时计算）。</summary>
+        [JsonIgnore]
+        [ObservableProperty]
+        private List<PoolChip> _characterChips = new();
+
+        /// <summary>关联章节 chips（不序列化）。</summary>
+        [JsonIgnore]
+        [ObservableProperty]
+        private List<PoolChip> _chapterChips = new();
+
+        /// <summary>有效标题（旧数据回退）。</summary>
+        [JsonIgnore]
+        public string DisplayTitle => string.IsNullOrWhiteSpace(Title)
+            ? (Text.Length > 14 ? Text[..14] + "…" : Text)
+            : Title;
+
+        /// <summary>关联章节列表（ChapterIds 优先，回退旧字段 ChapterId）。</summary>
+        [JsonIgnore]
+        public List<Guid> EffectiveChapterIds
+        {
+            get
+            {
+                if (ChapterIds.Count > 0) return ChapterIds;
+                return ChapterId is { } id ? new List<Guid> { id } : new List<Guid>();
+            }
+        }
+
+        public static readonly string[] ETypes =
+            { "日常铺垫", "导火索", "伏笔", "转折点", "高潮", "结局收束" };
+
+        partial void OnTitleChanged(string value) => OnPropertyChanged(nameof(DisplayTitle));
+        partial void OnTextChanged(string value) => OnPropertyChanged(nameof(DisplayTitle));
     }
 
     /// <summary>整部小说的项目数据（序列化为 JSON 保存）。</summary>
