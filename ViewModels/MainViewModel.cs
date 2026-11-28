@@ -183,6 +183,7 @@ namespace Novel.ViewModels
             Services.TtsService.Instance.ProgressChanged += OnTtsProgress;
             Services.TtsService.Instance.SegmentStarted += OnTtsSegmentStarted;
             Services.TtsService.Instance.Stopped += OnTtsStopped;
+            _ = Services.TtsService.Instance.WarmupAsync();
         }
 
         private void OnTtsProgress(int index, int total, bool paused)

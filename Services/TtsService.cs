@@ -95,6 +95,13 @@ namespace Novel.Services
             return segments;
         }
 
+        /// <summary>启动时预探测命令，避免首次点击朗读时等待探测。</summary>
+        public async Task WarmupAsync()
+        {
+            _command ??= await DetectCommandAsync();
+            Log($"warmup: {(_command is null ? "no command" : _command.Value.Exe)}");
+        }
+
         /// <summary>开始朗读一组片段。</summary>
         public async void Play(IReadOnlyList<TtsSegment> segments)
         {
@@ -190,6 +197,7 @@ namespace Novel.Services
                 Stop("语音文件缺失");
                 return;
             }
+            Log($"play {_index}: {file} ({new FileInfo(file).Length} bytes)");
             _player!.Source = MediaSource.CreateFromUri(new Uri(file));
             _player.Play();
             SegmentStarted?.Invoke(segment);
@@ -231,6 +239,7 @@ namespace Novel.Services
 
         private void OnMediaFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
         {
+            Log($"media failed: {args.ErrorMessage} (extended={args.ExtendedErrorCode})");
             if (_active) Stop("音频播放失败：" + args.ErrorMessage);
         }
 
@@ -275,23 +284,40 @@ namespace Novel.Services
 
                 using var process = Process.Start(psi);
                 if (process is null) return false;
+                // 必须排空 stdout/stderr，否则子进程输出填满管道后会阻塞到超时
+                var outTask = process.StandardOutput.ReadToEndAsync();
+                var errTask = process.StandardError.ReadToEndAsync();
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(60));
-                await process.WaitForExitAsync(timeout.Token);
+                try
+                {
+                    await process.WaitForExitAsync(timeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    try { process.Kill(true); } catch { }
+                    Log($"synth {index}: timeout / canceled");
+                    throw;
+                }
+                var stderr = (await errTask).Trim();
+                _ = await outTask;
 
                 if (process.ExitCode == 0 && File.Exists(audioFile) && new FileInfo(audioFile).Length > 100)
                 {
+                    Log($"synth {index}: ok {new FileInfo(audioFile).Length} bytes");
                     _readyFiles[index] = audioFile;
                     return true;
                 }
+                Log($"synth {index}: fail exit={process.ExitCode} err=[{OneLine(stderr)}]");
                 return false;
             }
             catch (OperationCanceledException)
             {
                 throw;
             }
-            catch
+            catch (Exception ex)
             {
+                Log($"synth {index}: {ex.GetType().Name}: {ex.Message}");
                 return false;
             }
             finally
@@ -303,12 +329,25 @@ namespace Novel.Services
         /// <summary>探测可用的 edge-tts 调用方式（edge-tts.exe 或 py/python -m edge_tts）。</summary>
         private static async Task<(string Exe, string[] Prefix)?> DetectCommandAsync()
         {
-            var candidates = new (string Exe, string[] Prefix)[]
+            var candidates = new List<(string Exe, string[] Prefix)>
             {
                 ("edge-tts", Array.Empty<string>()),
                 ("py", new[] { "-m", "edge_tts" }),
                 ("python", new[] { "-m", "edge_tts" }),
             };
+            // 打包应用里 PATH 可能被精简，直接用绝对路径兜底 py.exe
+            try
+            {
+                var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                var pyPath = string.IsNullOrEmpty(windows) ? "" : Path.Combine(windows, "py.exe");
+                if (pyPath.Length > 0 && File.Exists(pyPath))
+                {
+                    candidates.Insert(1, (pyPath, new[] { "-m", "edge_tts" }));
+                }
+            }
+            catch { }
+
+            Log($"detect start · PATH={Environment.GetEnvironmentVariable("PATH")}");
             foreach (var candidate in candidates)
             {
                 try
@@ -325,18 +364,41 @@ namespace Novel.Services
                     psi.ArgumentList.Add("--version");
 
                     using var process = Process.Start(psi);
-                    if (process is null) continue;
-                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource();
-                    timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                    if (process is null)
+                    {
+                        Log($"detect {candidate.Exe}: start returned null");
+                        continue;
+                    }
+                    var outTask = process.StandardOutput.ReadToEndAsync();
+                    var errTask = process.StandardError.ReadToEndAsync();
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
                     await process.WaitForExitAsync(timeout.Token);
+                    var stdout = (await outTask).Trim();
+                    var stderr = (await errTask).Trim();
+                    Log($"detect {candidate.Exe}: exit={process.ExitCode} out=[{OneLine(stdout)}] err=[{OneLine(stderr)}]");
                     if (process.ExitCode == 0) return candidate;
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // 候选不可用，尝试下一个
+                    Log($"detect {candidate.Exe}: {ex.GetType().Name}: {ex.Message}");
                 }
             }
             return null;
+        }
+
+        private static string OneLine(string? text) =>
+            string.IsNullOrEmpty(text) ? "" : text.Replace("\r", " ").Replace("\n", " ").Trim();
+
+        /// <summary>诊断日志（%TEMP%\MoJiangTTS\tts.log），便于定位合成 / 播放故障。</summary>
+        private static void Log(string line)
+        {
+            try
+            {
+                Directory.CreateDirectory(WorkDir);
+                File.AppendAllText(Path.Combine(WorkDir, "tts.log"),
+                    $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
+            }
+            catch { }
         }
     }
 }
