@@ -1,9 +1,11 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Novel.Models;
 using Novel.Services;
 using Novel.ViewModels;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace Novel
 {
@@ -28,6 +30,63 @@ namespace Novel
 
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
             ViewFrame.Navigate(typeof(Views.TrackPage));
+
+            // 注册窗口级浮层入口：ViewModel / 各视图通过 UiShell 打开设计抽屉与关系浮窗
+            UiShell.Main = this;
+            UiShell.DesignOpener = ShowDesignDrawer;
+            UiShell.AssocOpener = ShowAssociation;
+            UiShell.RelationOpener = ShowRelationWindow;
+        }
+
+        // ———— 窗口级浮层 / 上下文动作 ————
+
+        public void ShowDesignDrawer(object item) => Drawer.Show(item);
+
+        public void ShowAssociation(object item)
+        {
+            switch (item)
+            {
+                case Character c: ViewModel.LinkCharacterCommand.Execute(c); break;
+                case TimelineEvent e: ViewModel.LinkEventCommand.Execute(e); break;
+                case Scene s: ViewModel.LinkSceneCommand.Execute(s); break;
+            }
+        }
+
+        public void ShowRelationWindow(object? item) => RelWindow.Show(item as Relationship);
+
+        public async void RenameChapter(Chapter chapter)
+        {
+            var input = new TextBox { Text = chapter.Title };
+            var dialog = new ContentDialog
+            {
+                Title = "重命名章节",
+                PrimaryButtonText = "保存",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = input,
+            };
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            var title = input.Text.Trim();
+            if (title.Length == 0 || title == chapter.Title) return;
+            chapter.Title = title;
+            ViewModel.RebuildTree();
+            ViewModel.RefreshCounts();
+            ViewModel.SaveStatus = "未保存";
+        }
+
+        public void CopyText(string text)
+        {
+            var package = new DataPackage();
+            package.SetText(text);
+            Clipboard.SetContent(package);
+            ViewModel.SaveStatus = "已复制章节标题";
+        }
+
+        public void FocusEventInGraph(TimelineEvent evt)
+        {
+            ViewModel.SwitchViewCommand.Execute("relations");
+            if (ViewFrame.Content is Views.RelationsPage page) page.FocusEvent(evt.Id);
         }
 
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -67,6 +126,75 @@ namespace Novel
         {
             if ((sender as FrameworkElement)?.DataContext is Chapter chapter)
                 ViewModel.OpenChapterCommand.Execute(chapter);
+        }
+
+        // ———— 右键菜单 / 卡片点击（原型 9.1 / 9.3 / 9.4 / 9.5 / 9.6） ————
+
+        private void OnChapterRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not Chapter chapter) return;
+            ContextMenuService.Show(fe, e.GetPosition(fe), chapter.Title,
+                ContextMenuService.ChapterItems(chapter));
+            e.Handled = true;
+        }
+
+        private void OnCharCardTapped(object sender, TappedRoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is Character c) UiShell.Design(c);
+        }
+
+        private void OnCharCardRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not Character c) return;
+            ContextMenuService.Show(fe, e.GetPosition(fe), c.Name,
+                ContextMenuService.CharacterItems(c));
+            e.Handled = true;
+        }
+
+        private void OnCharChipRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not Character c) return;
+            ContextMenuService.Show(fe, e.GetPosition(fe), c.Name,
+                ContextMenuService.CharacterItems(c));
+            e.Handled = true;
+        }
+
+        private void OnEventCardTapped(object sender, TappedRoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is TimelineEvent evt) UiShell.Design(evt);
+        }
+
+        private void OnEventCardRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not TimelineEvent evt) return;
+            ContextMenuService.Show(fe, e.GetPosition(fe), evt.DisplayTitle,
+                ContextMenuService.EventItems(evt));
+            e.Handled = true;
+        }
+
+        private void OnSceneCardTapped(object sender, TappedRoutedEventArgs e)
+        {
+            // 卡片内的「▶ BGM」按钮不应触发设计抽屉
+            if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+            if ((sender as FrameworkElement)?.DataContext is Scene scene) UiShell.Design(scene);
+        }
+
+        private void OnSceneCardRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not Scene scene) return;
+            ContextMenuService.Show(fe, e.GetPosition(fe), scene.Name,
+                ContextMenuService.SceneItems(scene));
+            e.Handled = true;
+        }
+
+        private static bool IsInsideButton(DependencyObject? source)
+        {
+            while (source is not null)
+            {
+                if (source is Button) return true;
+                source = VisualTreeHelper.GetParent(source);
+            }
+            return false;
         }
 
         private void OnNewChapter(object sender, RoutedEventArgs e) => ViewModel.NewChapterCommand.Execute(null);
@@ -112,7 +240,7 @@ namespace Novel
 
         // ———— 菜单栏命令（轨道设计上下文） ————
 
-        private Views.TrackPage? TrackView => ViewFrame.Content as Views.TrackPage;
+        internal Views.TrackPage? TrackView => ViewFrame.Content as Views.TrackPage;
 
         private void OnTrackInsertDialogue(object sender, RoutedEventArgs e) => TrackView?.InsertDialogue();
         private void OnTrackStopTts(object sender, RoutedEventArgs e) => Services.TtsService.Instance.Stop();

@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Novel.Models;
 using Novel.ViewModels;
 
@@ -68,6 +69,29 @@ namespace Novel.Views
         }
 
         // ———— 设计 / 关联 / 新建 ————
+
+        /// <summary>资源池卡片右键菜单（原型 9.5 / 9.6 / 9.7）：设计 / 关联 / 轨道 / 试听 / BGM。</summary>
+        private void OnCardRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe) return;
+            var position = e.GetPosition(fe);
+            switch (fe.DataContext)
+            {
+                case Character c:
+                    Novel.Services.ContextMenuService.Show(fe, position, c.Name,
+                        Novel.Services.ContextMenuService.CharacterItems(c));
+                    break;
+                case TimelineEvent evt:
+                    Novel.Services.ContextMenuService.Show(fe, position, evt.DisplayTitle,
+                        Novel.Services.ContextMenuService.EventItems(evt));
+                    break;
+                case Scene scene:
+                    Novel.Services.ContextMenuService.Show(fe, position, scene.Name,
+                        Novel.Services.ContextMenuService.SceneItems(scene));
+                    break;
+            }
+            e.Handled = true;
+        }
 
         private void OnCharDesign(object sender, RoutedEventArgs e)
         {

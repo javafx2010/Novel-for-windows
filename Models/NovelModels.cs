@@ -119,6 +119,14 @@ namespace Novel.Models
         /// <summary>朗读音色（edge-tts 音色 id；空 = 按人物自动分配）。</summary>
         [ObservableProperty] private string _voice = "";
 
+        // 形象设计 / 内在驱动（角色设计面板）
+        [ObservableProperty] private string _appearance = "";
+        [ObservableProperty] private string _personality = "";
+        [ObservableProperty] private string _speech = "";
+        [ObservableProperty] private string _background = "";
+        [ObservableProperty] private string _goal = "";
+        [ObservableProperty] private string _arc = "";
+
         /// <summary>标签拆分（chips 展示用）。</summary>
         [JsonIgnore]
         public string[] TagList => Tags
@@ -295,6 +303,9 @@ namespace Novel.Models
 
         /// <summary>BGM 是否循环。</summary>
         public bool BgmLoop { get; set; } = true;
+
+        /// <summary>BGM 是否淡入。</summary>
+        public bool BgmFade { get; set; } = true;
 
         public static readonly string[] STypes = { "内景", "外景" };
 

@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Novel.Models;
 using Novel.ViewModels;
 
@@ -23,6 +24,15 @@ namespace Novel.Views
             {
                 ViewModel.EditEventCommand.Execute(evt);
             }
+        }
+
+        /// <summary>右键菜单（原型 9.4）：设计 / 关联 / 标注到轨道 / 图谱聚焦。</summary>
+        private void OnEventCardRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not TimelineEvent evt) return;
+            Novel.Services.ContextMenuService.Show(fe, e.GetPosition(fe), evt.DisplayTitle,
+                Novel.Services.ContextMenuService.EventItems(evt));
+            e.Handled = true;
         }
 
         /// <summary>人物标签 → 跳转资源池角色卡。</summary>

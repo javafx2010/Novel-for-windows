@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="Novel.Views.DesignDrawer"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+
+    <!-- 原型 8.1：右侧滑入设计抽屉，宽 470，遮罩点击 / × / 取消 关闭 -->
+    <Grid x:Name="Layer" Visibility="Collapsed">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="470" />
+        </Grid.ColumnDefinitions>
+
+        <Border
+            x:Name="Mask"
+            Grid.ColumnSpan="2"
+            Background="#66000000"
+            Tapped="OnMaskTapped" />
+
+        <Border
+            x:Name="Sheet"
+            Grid.Column="1"
+            Background="{ThemeResource WenshuCardBrush}"
+            BorderBrush="{ThemeResource WenshuStrokeBrush}"
+            BorderThickness="1,0,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Padding="18,13" BorderBrush="{ThemeResource WenshuStrokeBrush}" BorderThickness="0,0,0,1">
+                    <TextBlock
+                        x:Name="TitleText"
+                        VerticalAlignment="Center"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource WenshuInkBrush}" />
+                    <Button
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Click="OnClose"
+                        Content="×"
+                        CornerRadius="14"
+                        FontSize="15"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        MinHeight="0"
+                        MinWidth="0"
+                        Padding="8,1" />
+                </Grid>
+
+                <ScrollViewer Grid.Row="1" Padding="18,8,18,18" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="Host" Spacing="0" />
+                </ScrollViewer>
+
+                <Grid Grid.Row="2" Padding="18,12" BorderBrush="{ThemeResource WenshuStrokeBrush}" BorderThickness="0,1,0,0">
+                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="10">
+                        <Button
+                            Click="OnClose"
+                            Content="取消"
+                            CornerRadius="8"
+                            FontSize="12"
+                            MinHeight="0"
+                            Padding="16,7" />
+                        <Button
+                            Background="{ThemeResource WenshuAccentBrush}"
+                            BorderThickness="0"
+                            Click="OnSave"
+                            Content="保存设计"
+                            CornerRadius="8"
+                            FontSize="12"
+                            Foreground="White"
+                            MinHeight="0"
+                            Padding="16,7" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

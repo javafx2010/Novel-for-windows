@@ -1081,98 +1081,11 @@ namespace Novel.ViewModels
                 ? b
                 : new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Gray);
 
+        /// <summary>「设计」→ 右侧滑入角色设计抽屉（原型 7.2 / 8.1）。</summary>
         [RelayCommand]
-        private async Task EditCharacterAsync(Character? character)
+        private void EditCharacter(Character? character)
         {
-            if (character is null) return;
-            var name = new TextBox { PlaceholderText = "姓名", Text = character.Name };
-            var role = new TextBox { PlaceholderText = "身份", Text = character.Role };
-            var desc = new TextBox
-            {
-                PlaceholderText = "人物简介…",
-                AcceptsReturn = true,
-                Height = 100,
-                TextWrapping = TextWrapping.Wrap,
-                Text = character.Description,
-            };
-            var tags = new TextBox { PlaceholderText = "标签（逗号分隔）", Text = character.Tags };
-            var avatarPicker = BuildAvatarPicker(character.Avatar);
-            var palette = BuildPalette(character.Color, out var applyColor);
-            // 配音音色：空 = 自动分配；旁白固定晓伊（不在角色音色池中）
-            var voiceOptions = new List<Services.VoiceCatalog.VoiceOption> { new("", "自动分配") };
-            voiceOptions.AddRange(Services.VoiceCatalog.CharacterVoices);
-            var voiceCombo = new ComboBox
-            {
-                ItemsSource = voiceOptions,
-                DisplayMemberPath = "Label",
-                SelectedValuePath = "Id",
-                SelectedValue = character.Voice,
-                MinWidth = 150,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-            };
-            var preview = new Button
-            {
-                Content = "试听",
-                Padding = new Thickness(10, 5, 12, 6),
-                MinHeight = 0,
-            };
-            preview.Click += (_, _) =>
-            {
-                var id = voiceCombo.SelectedValue as string;
-                var resolved = string.IsNullOrWhiteSpace(id)
-                    ? Services.VoiceCatalog.ResolveVoice(character)
-                    : id;
-                // 试听会打断当前朗读
-                Services.TtsService.Instance.Play(new[]
-                {
-                    new Services.TtsSegment
-                    {
-                        Text = $"你好，我是{(name.Text.Trim().Length > 0 ? name.Text.Trim() : character.Name)}。",
-                        Voice = resolved,
-                    },
-                });
-            };
-            var voiceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            voiceRow.Children.Add(voiceCombo);
-            voiceRow.Children.Add(preview);
-            var panel = new StackPanel { Spacing = 10 };
-            panel.Children.Add(name);
-            panel.Children.Add(role);
-            panel.Children.Add(desc);
-            panel.Children.Add(tags);
-            panel.Children.Add(new TextBlock { Text = "内置头像", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
-            panel.Children.Add(avatarPicker);
-            panel.Children.Add(new TextBlock { Text = "颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
-            panel.Children.Add(palette);
-            panel.Children.Add(new TextBlock { Text = "配音音色（旁白固定晓伊）", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
-            panel.Children.Add(voiceRow);
-
-            var dialog = new ContentDialog
-            {
-                Title = $"设计 · {character.Name}",
-                PrimaryButtonText = "保存",
-                CloseButtonText = "取消",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = App.Window.Content.XamlRoot,
-                Content = panel,
-            };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-
-            character.Name = name.Text.Trim();
-            character.Role = role.Text.Trim();
-            character.Description = desc.Text.Trim();
-            character.Tags = tags.Text.Trim();
-            character.Avatar = chosenAvatar(avatarPicker);
-            character.Color = chosenColor(palette);
-            character.Voice = (voiceCombo.SelectedValue as string ?? "").Trim();
-            PovOptions.Remove(character.Name);
-            PovOptions.Add(character.Name);
-            RefreshPoolRefs();
-            SaveStatus = "未保存";
-            // 原型演示辅助：获取最终选中色
-            static string chosenColor(StackPanel row) =>
-                row.Children.OfType<Button>()
-                    .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? "#5B5BD6";
+            if (character is not null) UiShell.Design(character);
         }
 
         [RelayCommand]
@@ -1187,15 +1100,11 @@ namespace Novel.ViewModels
             }
         }
 
+        /// <summary>「设计」→ 右侧滑入事件设计抽屉（原型 7.3 / 8.1）。</summary>
         [RelayCommand]
-        private async Task EditEventAsync(TimelineEvent? e)
+        private void EditEvent(TimelineEvent? e)
         {
-            if (e is null) return;
-            if (await EditEventDialogAsync(e, $"设计 · {e.DisplayTitle}"))
-            {
-                RefreshPoolRefs();
-                SaveStatus = "未保存";
-            }
+            if (e is not null) UiShell.Design(e);
         }
 
         private async Task<bool> EditEventDialogAsync(TimelineEvent e, string title)
@@ -1225,6 +1134,8 @@ namespace Novel.ViewModels
                     : 0,
             };
             var palette = BuildPalette(e.Color, out var _);
+            var charDraft = e.CharacterIds.ToList();
+            var chapterDraft = e.EffectiveChapterIds.ToList();
 
             var panel = new StackPanel { Spacing = 10 };
             panel.Children.Add(titleBox);
@@ -1234,6 +1145,10 @@ namespace Novel.ViewModels
             panel.Children.Add(desc);
             panel.Children.Add(new TextBlock { Text = "颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
             panel.Children.Add(palette);
+            panel.Children.Add(new TextBlock { Text = "关联角色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(BuildCharacterPicker(charDraft));
+            panel.Children.Add(new TextBlock { Text = "关联章节", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(BuildChapterPicker(chapterDraft));
 
             var dialog = new ContentDialog
             {
@@ -1258,51 +1173,69 @@ namespace Novel.ViewModels
                 .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? e.Color;
             var volIndex = volume.SelectedIndex;
             e.VolumeId = volIndex >= 0 && volIndex < Volumes.Count ? Volumes[volIndex].Id : null;
+            e.CharacterIds = charDraft;
+            e.ChapterIds = chapterDraft;
+            if (e.ChapterIds.Count > 0) e.ChapterId = e.ChapterIds[0];
             return true;
         }
 
+        /// <summary>「关联」→ 事件关联弹窗（原型 8.3：字段 + 角色 / 章节 chips）。</summary>
         [RelayCommand]
         private async Task LinkEventAsync(TimelineEvent? e)
         {
             if (e is null) return;
-            var charDraft = e.CharacterIds.ToList();
-            var chapterDraft = e.EffectiveChapterIds.ToList();
-
-            var panel = new StackPanel { Spacing = 10 };
-            panel.Children.Add(new TextBlock { Text = "关联角色", FontSize = 12, Foreground = AppBrush("WenshuInkSecondaryBrush") });
-            panel.Children.Add(BuildCharacterPicker(charDraft));
-            panel.Children.Add(new TextBlock { Text = "关联章节", FontSize = 12, Foreground = AppBrush("WenshuInkSecondaryBrush") });
-            panel.Children.Add(BuildChapterPicker(chapterDraft));
-
-            var dialog = new ContentDialog
+            if (await EditEventDialogAsync(e, $"关联 · {e.DisplayTitle}"))
             {
-                Title = $"关联 · {e.DisplayTitle}",
-                PrimaryButtonText = "保存",
-                CloseButtonText = "取消",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = App.Window.Content.XamlRoot,
-                Content = new ScrollViewer { MaxHeight = 460, Content = panel },
-            };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-
-            e.CharacterIds = charDraft;
-            e.ChapterIds = chapterDraft;
-            if (e.ChapterIds.Count > 0) e.ChapterId = e.ChapterIds[0];
-            RefreshPoolRefs();
-            SaveStatus = "未保存";
+                RefreshPoolRefs();
+                SaveStatus = "未保存";
+            }
         }
 
+        /// <summary>「关联」→ 角色关联弹窗（原型 8.2：头像 + 字段 + 音色 / 主色 / 参演章节）。</summary>
         [RelayCommand]
         private async Task LinkCharacterAsync(Character? character)
         {
             if (character is null) return;
+            var name = new TextBox { PlaceholderText = "姓名", Text = character.Name };
+            var role = new TextBox { PlaceholderText = "身份", Text = character.Role };
+            var desc = new TextBox
+            {
+                PlaceholderText = "人物简介…",
+                AcceptsReturn = true,
+                Height = 100,
+                TextWrapping = TextWrapping.Wrap,
+                Text = character.Description,
+            };
+            var tags = new TextBox { PlaceholderText = "标签（逗号分隔）", Text = character.Tags };
+            var avatarPicker = BuildAvatarPicker(character.Avatar);
+            var voiceOptions = new List<Services.VoiceCatalog.VoiceOption> { new("", "自动分配") };
+            voiceOptions.AddRange(Services.VoiceCatalog.CharacterVoices);
+            var voiceCombo = new ComboBox
+            {
+                ItemsSource = voiceOptions,
+                DisplayMemberPath = "Label",
+                SelectedValuePath = "Id",
+                SelectedValue = character.Voice,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            var palette = BuildPalette(character.Color, out var _);
             var chapterDraft = character.ChapterIds.ToList();
 
             var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(name);
+            panel.Children.Add(role);
+            panel.Children.Add(desc);
+            panel.Children.Add(tags);
+            panel.Children.Add(new TextBlock { Text = "内置头像", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(avatarPicker);
+            panel.Children.Add(new TextBlock { Text = "配音音色（旁白固定晓伊）", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(voiceCombo);
+            panel.Children.Add(new TextBlock { Text = "卡片主色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(palette);
             panel.Children.Add(new TextBlock
             {
-                Text = "勾选该角色出场的章节（参演）",
-                FontSize = 12,
+                Text = "参演章节",
+                FontSize = 11.5,
                 Foreground = AppBrush("WenshuInkSecondaryBrush"),
             });
             panel.Children.Add(BuildChapterPicker(chapterDraft));
@@ -1318,6 +1251,14 @@ namespace Novel.ViewModels
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
 
+            character.Name = name.Text.Trim();
+            character.Role = role.Text.Trim();
+            character.Description = desc.Text.Trim();
+            character.Tags = tags.Text.Trim();
+            character.Avatar = chosenAvatar(avatarPicker);
+            character.Color = palette.Children.OfType<Button>()
+                .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? character.Color;
+            character.Voice = (voiceCombo.SelectedValue as string ?? "").Trim();
             character.ChapterIds = chapterDraft;
             RefreshPoolRefs();
             SaveStatus = "未保存";
@@ -1367,22 +1308,20 @@ namespace Novel.ViewModels
             }
         }
 
+        /// <summary>「设计」→ 右侧滑入场景设计抽屉（原型 7.4 / 8.1）。</summary>
         [RelayCommand]
-        private async Task EditSceneAsync(Scene? scene)
+        private void EditScene(Scene? scene)
+        {
+            if (scene is not null) UiShell.Design(scene);
+        }
+
+        /// <summary>「关联」→ 场景关联弹窗（原型 8.3：字段 + 章节 / 角色 / 事件 chips）。</summary>
+        [RelayCommand]
+        private async Task LinkSceneAsync(Scene? scene)
         {
             if (scene is null) return;
-            var result = await EditSceneDialogAsync(scene, $"设计 · {scene.Name}");
-            if (result == "deleted")
-            {
-                Scenes.Remove(scene);
-                // 清理轨道场景带上的引用
-                foreach (var chapter in Volumes.SelectMany(v => v.Chapters))
-                {
-                    chapter.Track?.Scenes.RemoveAll(m => m.RefId == scene.Id);
-                }
-                SaveStatus = "未保存";
-            }
-            else if (result == "saved")
+            var result = await EditSceneDialogAsync(scene, $"编辑关联 · {scene.Name}");
+            if (result != "cancelled")
             {
                 RefreshPoolRefs();
                 SaveStatus = "未保存";
@@ -1573,6 +1512,17 @@ namespace Novel.ViewModels
             };
             var tags = new TextBox { PlaceholderText = "标签（逗号分隔）" };
             var avatarPicker = BuildAvatarPicker(null);
+            var voiceOptions = new List<Services.VoiceCatalog.VoiceOption> { new("", "自动分配") };
+            voiceOptions.AddRange(Services.VoiceCatalog.CharacterVoices);
+            var voiceCombo = new ComboBox
+            {
+                ItemsSource = voiceOptions,
+                DisplayMemberPath = "Label",
+                SelectedValuePath = "Id",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            var palette = BuildPalette("#5B5BD6", out var _);
+            var chapterDraft = new List<Guid>();
             var panel = new StackPanel { Spacing = 12 };
             panel.Children.Add(name);
             panel.Children.Add(role);
@@ -1580,6 +1530,12 @@ namespace Novel.ViewModels
             panel.Children.Add(tags);
             panel.Children.Add(new TextBlock { Text = "内置头像", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
             panel.Children.Add(avatarPicker);
+            panel.Children.Add(new TextBlock { Text = "配音音色（旁白固定晓伊）", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(voiceCombo);
+            panel.Children.Add(new TextBlock { Text = "卡片主色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(palette);
+            panel.Children.Add(new TextBlock { Text = "参演章节", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(BuildChapterPicker(chapterDraft));
             var dialog = new ContentDialog
             {
                 Title = "添加人物",
@@ -1587,7 +1543,7 @@ namespace Novel.ViewModels
                 CloseButtonText = "取消",
                 DefaultButton = ContentDialogButton.Primary,
                 XamlRoot = App.Window.Content.XamlRoot,
-                Content = panel,
+                Content = new ScrollViewer { MaxHeight = 480, Content = panel },
             };
             var result = await dialog.ShowAsync();
             if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
@@ -1599,7 +1555,10 @@ namespace Novel.ViewModels
                 Description = desc.Text.Trim(),
                 Tags = tags.Text.Trim(),
                 Avatar = chosenAvatar(avatarPicker),
-                Color = "#5B5BD6",
+                Color = palette.Children.OfType<Button>()
+                    .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? "#5B5BD6",
+                Voice = (voiceCombo.SelectedValue as string ?? "").Trim(),
+                ChapterIds = chapterDraft,
                 X = 200 + Random.Shared.Next(0, 380),
                 Y = 120 + Random.Shared.Next(0, 280),
             });
@@ -1648,67 +1607,16 @@ namespace Novel.ViewModels
             _ => "#5A6B7D",
         };
 
+        /// <summary>「+ 新建关系」→ 可拖动关系编辑浮窗（原型 8.4），由浮窗负责校验与保存。</summary>
         [RelayCommand]
-        private async Task AddRelationAsync()
+        private void AddRelation()
         {
             if (Characters.Count < 2)
             {
                 SaveStatus = "请先在右侧「角色」栏添加至少两位人物";
                 return;
             }
-            var comboA = new ComboBox { Header = "人物 A", HorizontalAlignment = HorizontalAlignment.Stretch, DisplayMemberPath = "Name", ItemsSource = Characters };
-            var comboB = new ComboBox { Header = "人物 B", HorizontalAlignment = HorizontalAlignment.Stretch, DisplayMemberPath = "Name", ItemsSource = Characters };
-            var name = new TextBox { PlaceholderText = "关系名称，如：青梅竹马、结拜兄弟" };
-            var type = new ComboBox { Header = "关系类型", HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = RelationTypes, SelectedIndex = RelationTypes.Length - 1 };
-            var desc = new TextBox { PlaceholderText = "关系说明（可选）", AcceptsReturn = true, Height = 90, TextWrapping = TextWrapping.Wrap };
-            var panel = new StackPanel { Spacing = 12 };
-            panel.Children.Add(comboA);
-            panel.Children.Add(comboB);
-            panel.Children.Add(name);
-            panel.Children.Add(type);
-            panel.Children.Add(desc);
-
-            var dialog = new ContentDialog
-            {
-                Title = "添加人物关系",
-                PrimaryButtonText = "添加",
-                CloseButtonText = "取消",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = App.Window.Content.XamlRoot,
-                Content = panel,
-            };
-            var result = await dialog.ShowAsync();
-            if (result != ContentDialogResult.Primary) return;
-
-            if (comboA.SelectedItem is not Character a || comboB.SelectedItem is not Character b)
-            {
-                SaveStatus = "请选择关系双方的人物";
-                return;
-            }
-            if (a.Id == b.Id)
-            {
-                SaveStatus = "关系的两端不能是同一个人物";
-                return;
-            }
-            if (string.IsNullOrWhiteSpace(name.Text))
-            {
-                SaveStatus = "请填写关系名称";
-                return;
-            }
-
-            var relationType = type.SelectedItem as string ?? "其他";
-            Relationships.Add(new Relationship
-            {
-                FromId = a.Id,
-                ToId = b.Id,
-                Name = name.Text.Trim(),
-                Type = relationType,
-                Description = desc.Text.Trim(),
-                Color = TypeColor(relationType),
-                EndpointsText = $"{a.Name} ⇄ {b.Name}",
-            });
-            ActiveRelationIndex = Relationships.Count - 1;
-            SaveStatus = "未保存";
+            UiShell.Relation(null);
         }
 
         [RelayCommand]
@@ -1721,99 +1629,11 @@ namespace Novel.ViewModels
             SaveStatus = "未保存";
         }
 
-        /// <summary>在独立编辑窗口中修改既有关系（人物 / 类型 / 颜色 / 备注，可删除）。</summary>
+        /// <summary>「编辑关系」→ 可拖动关系编辑浮窗（原型 8.4）。</summary>
         [RelayCommand]
-        private async Task EditRelationAsync(Relationship? relation)
+        private void EditRelation(Relationship? relation)
         {
-            if (relation is null) return;
-            var comboA = new ComboBox
-            {
-                Header = "人物 A",
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                DisplayMemberPath = "Name",
-                ItemsSource = Characters,
-                SelectedItem = Characters.FirstOrDefault(c => c.Id == relation.FromId),
-            };
-            var comboB = new ComboBox
-            {
-                Header = "人物 B",
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                DisplayMemberPath = "Name",
-                ItemsSource = Characters,
-                SelectedItem = Characters.FirstOrDefault(c => c.Id == relation.ToId),
-            };
-            var name = new TextBox { Text = relation.Name, PlaceholderText = "关系名称，如：青梅竹马、结拜兄弟" };
-            var type = new ComboBox
-            {
-                Header = "关系类型",
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                ItemsSource = RelationTypes,
-                SelectedItem = RelationTypes.Contains(relation.Type) ? relation.Type : RelationTypes.Last(),
-            };
-            var palette = BuildPalette(relation.Color, out var _);
-            var desc = new TextBox
-            {
-                Text = relation.Description,
-                PlaceholderText = "这条关系背后的故事、秘密或发展走向…",
-                AcceptsReturn = true,
-                Height = 90,
-                TextWrapping = TextWrapping.Wrap,
-            };
-            var panel = new StackPanel { Spacing = 12 };
-            panel.Children.Add(comboA);
-            panel.Children.Add(comboB);
-            panel.Children.Add(name);
-            panel.Children.Add(type);
-            panel.Children.Add(new TextBlock { Text = "关系颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
-            panel.Children.Add(palette);
-            panel.Children.Add(desc);
-
-            var dialog = new ContentDialog
-            {
-                Title = "编辑人物关系",
-                PrimaryButtonText = "保存关系",
-                SecondaryButtonText = "删除关系",
-                CloseButtonText = "取消",
-                DefaultButton = ContentDialogButton.Primary,
-                XamlRoot = App.Window.Content.XamlRoot,
-                Content = panel,
-            };
-            var result = await dialog.ShowAsync();
-            if (result == ContentDialogResult.Secondary)
-            {
-                DeleteRelation(relation);
-                return;
-            }
-            if (result != ContentDialogResult.Primary) return;
-
-            if (comboA.SelectedItem is not Character a || comboB.SelectedItem is not Character b)
-            {
-                SaveStatus = "请选择关系双方的人物";
-                return;
-            }
-            if (a.Id == b.Id)
-            {
-                SaveStatus = "关系的两端不能是同一个人物";
-                return;
-            }
-            if (string.IsNullOrWhiteSpace(name.Text))
-            {
-                SaveStatus = "请填写关系名称";
-                return;
-            }
-
-            relation.FromId = a.Id;
-            relation.ToId = b.Id;
-            relation.Name = name.Text.Trim();
-            relation.Type = type.SelectedItem as string ?? relation.Type;
-            relation.Description = desc.Text.Trim();
-            relation.Color = palette.Children.OfType<Button>()
-                .FirstOrDefault(b => b.BorderThickness.Left > 1)?.Tag as string ?? relation.Color;
-            relation.EndpointsText = $"{a.Name} ⇄ {b.Name}";
-
-            ActiveRelationIndex = Relationships.IndexOf(relation);
-            RefreshRelScope();
-            SaveStatus = "未保存";
+            if (relation is not null) UiShell.Relation(relation);
         }
 
         [RelayCommand]

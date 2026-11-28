@@ -118,7 +118,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="m:Character">
-                            <Border Style="{StaticResource PoolCard}">
+                            <Border Style="{StaticResource PoolCard}" RightTapped="OnCardRightTapped">
                                 <StackPanel Spacing="8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -239,7 +239,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="m:Scene">
-                            <Border Style="{StaticResource PoolCard}">
+                            <Border Style="{StaticResource PoolCard}" RightTapped="OnCardRightTapped">
                                 <StackPanel Spacing="8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -376,7 +376,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="m:TimelineEvent">
-                            <Border Style="{StaticResource PoolCard}">
+                            <Border Style="{StaticResource PoolCard}" RightTapped="OnCardRightTapped">
                                 <StackPanel Spacing="8">
                                     <Grid>
                                         <Grid.ColumnDefinitions>

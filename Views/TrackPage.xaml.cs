@@ -727,6 +727,14 @@ namespace Novel.Views
                 TrackDragHelpers.AttachDrag(box, () => mark, () => Pps, TrackSeconds,
                     () => ViewModel.SaveStatus = "未保存", () => BuildTrack());
                 box.DoubleTapped += (_, _) => ViewModel.EditSceneCommand.Execute(scene);
+                // 右键菜单（原型 9.5）：场景设计 / 关联 / BGM
+                box.RightTapped += (sender, e) =>
+                {
+                    if (sender is not FrameworkElement fe) return;
+                    ContextMenuService.Show(fe, e.GetPosition(fe), scene.Name,
+                        ContextMenuService.SceneItems(scene));
+                    e.Handled = true;
+                };
                 canvas.Children.Add(box);
             }
 
@@ -1092,6 +1100,32 @@ namespace Novel.Views
             // 点击选中 → 检查条；同一片段二次点击不重绘，保证双击可触发
             box.Tapped += (_, _) => SelectClip(lane, clip);
             box.DoubleTapped += (_, _) => _ = EditClipDialogAsync(clip);
+            // 右键菜单（原型 9.2）：编辑 / 检查条 / 延长 / 播放 / 删除
+            box.RightTapped += (sender, e) =>
+            {
+                if (sender is not FrameworkElement fe) return;
+                ContextMenuService.Show(fe, e.GetPosition(fe), clip.Label, new[]
+                {
+                    new CtxItem("✏️ 编辑台词", () => _ = EditClipDialogAsync(clip), "双击"),
+                    new CtxItem("⚙️ 在检查条中设置", () => SelectClip(lane, clip)),
+                    new CtxItem("⏱ 延长 1 秒", () => ExtendClip(clip, 1)),
+                    CtxItem.Line(),
+                    new CtxItem("▶️ 从此处播放", () => PlayTrackFrom(clip.Start)),
+                    CtxItem.Line(),
+                    new CtxItem("🗑️ 删除片段", () =>
+                    {
+                        lane.Clips.Remove(clip);
+                        if (_selectedClip == clip)
+                        {
+                            _selectedClip = null;
+                            _selectedLane = null;
+                        }
+                        ViewModel.SaveStatus = "未保存";
+                        BuildTrack();
+                    }, Danger: true),
+                });
+                e.Handled = true;
+            };
 
             _clipBoxes[clip] = box;
             return box;
@@ -1954,17 +1988,26 @@ namespace Novel.Views
                     || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                     || c.Role.Contains(q, StringComparison.OrdinalIgnoreCase)
                     || c.Tags.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || c.Description.Contains(q, StringComparison.OrdinalIgnoreCase));
+                    || c.Description.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                // 原型 6.3 / 21：三列卡片网格
+                StackPanel? row = null;
+                var n = 0;
                 foreach (var character in characters)
                 {
                     var isPicked = picked.Contains(character.Id);
-                    list.Children.Add(BuildPickerCard(character, isPicked, () =>
+                    if (n % 3 == 0)
+                    {
+                        row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+                        list.Children.Add(row);
+                    }
+                    row!.Children.Add(BuildPickerCard(character, isPicked, () =>
                     {
                         if (!picked.Remove(character.Id)) picked.Add(character.Id);
                         RenderPicker(search.Text);
                     }));
+                    n++;
                 }
-                if (list.Children.Count == 0)
+                if (n == 0)
                 {
                     list.Children.Add(new TextBlock
                     {
@@ -2029,16 +2072,16 @@ namespace Novel.Views
 
             var avatar = new Border
             {
-                Width = 30,
-                Height = 30,
-                CornerRadius = new CornerRadius(15),
+                Width = 34,
+                Height = 34,
+                CornerRadius = new CornerRadius(17),
                 Background = new SolidColorBrush(color),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             avatar.Child = new TextBlock
             {
                 Text = glyph,
-                FontSize = 12,
+                FontSize = 13,
                 Foreground = new SolidColorBrush(GColors.White),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -2064,6 +2107,15 @@ namespace Novel.Views
                 });
             }
             info.Children.Add(nameRow);
+            // 音色角标（原型 21：卡片右下 🎙）
+            var voiceBadgeRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            voiceBadgeRow.Children.Add(new TextBlock
+            {
+                Text = "🎙 " + VoiceCatalog.LabelOf(VoiceCatalog.ResolveVoice(character)),
+                FontSize = 9.5,
+                Foreground = Res("WenshuAccentBrush"),
+            });
+            info.Children.Add(voiceBadgeRow);
             if (character.Description.Length > 0)
             {
                 info.Children.Add(new TextBlock
@@ -2073,35 +2125,36 @@ namespace Novel.Views
                     Foreground = Res("WenshuInkTertiaryBrush"),
                     MaxLines = 1,
                     TextTrimming = TextTrimming.CharacterEllipsis,
-                    MaxWidth = 150,
-                });
-            }
-            if (character.Tags.Length > 0)
-            {
-                info.Children.Add(new TextBlock
-                {
-                    Text = character.Tags,
-                    FontSize = 9.5,
-                    Foreground = Res("WenshuInkTertiaryBrush"),
-                    MaxLines = 1,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    MaxWidth = 150,
+                    MaxWidth = 120,
                 });
             }
 
-            var check = new TextBlock
+            // 选中态右上角圆形 ✓（原型 21）
+            var check = new Border
+            {
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(9),
+                Background = selected ? Res("WenshuAccentBrush") : new SolidColorBrush(GColors.Transparent),
+                BorderBrush = selected ? Res("WenshuAccentBrush") : Res("WenshuStrokeStrongBrush"),
+                BorderThickness = new Thickness(1.2),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+            };
+            check.Child = new TextBlock
             {
                 Text = selected ? "✓" : "",
-                FontSize = 14,
-                Foreground = Res("WenshuAccentBrush"),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(GColors.White),
+                HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 0, 0),
             };
 
             var button = new Button
             {
-                Padding = new Thickness(10, 7, 10, 7),
-                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(10, 8, 10, 8),
+                Width = 158,
+                HorizontalAlignment = HorizontalAlignment.Left,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Background = selected
                     ? new SolidColorBrush(Color.FromArgb(28, color.R, color.G, color.B))
@@ -2115,8 +2168,10 @@ namespace Novel.Views
             var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
             panel.Children.Add(avatar);
             panel.Children.Add(info);
-            panel.Children.Add(check);
-            button.Content = panel;
+            var wrap = new Grid();
+            wrap.Children.Add(panel);
+            wrap.Children.Add(check);
+            button.Content = wrap;
             button.Click += (_, _) => toggle();
             ToolTipService.SetToolTip(button, selected ? "点击取消选择" : "点击选择");
             return button;
@@ -2239,7 +2294,12 @@ namespace Novel.Views
                 UpdatePlayButton();
                 return;
             }
+            PlayTrackFrom(0);
+        }
 
+        /// <summary>从指定时间起按顺序朗读全轨（右键「从此处播放」复用）。</summary>
+        public void PlayTrackFrom(double fromSeconds)
+        {
             // 音色：旁白轨 / 旁白类型片段 → 晓伊；角色片段 → 人物分配的音色
             var clips = new List<(TrackClip Clip, string Voice)>();
             foreach (var lane in Track.Lanes)
@@ -2248,7 +2308,7 @@ namespace Novel.Views
                 var laneVoice = lane.Unbound || lane.CharId == Guid.Empty
                     ? VoiceCatalog.NarratorVoice
                     : VoiceCatalog.ResolveVoice(character);
-                foreach (var clip in lane.Clips.Where(c => c.Text.Trim().Length > 0))
+                foreach (var clip in lane.Clips.Where(c => c.Text.Trim().Length > 0 && c.Start >= fromSeconds - 0.001))
                 {
                     var voice = clip.Type == "旁白" ? VoiceCatalog.NarratorVoice : laneVoice;
                     clips.Add((clip, voice));
@@ -2257,7 +2317,9 @@ namespace Novel.Views
             clips.Sort((a, b) => a.Clip.Start.CompareTo(b.Clip.Start));
             if (clips.Count == 0)
             {
-                ViewModel.TtsStatus = "轨道上没有可朗读的台词 · 双击片段填写或插入对话";
+                ViewModel.TtsStatus = fromSeconds <= 0
+                    ? "轨道上没有可朗读的台词 · 双击片段填写或插入对话"
+                    : "此处之后没有可朗读的台词";
                 return;
             }
             var segments = clips
@@ -2272,6 +2334,49 @@ namespace Novel.Views
             }
             TtsService.Instance.Play(segments);
             UpdatePlayButton();
+        }
+
+        /// <summary>设计抽屉保存后重建画布（场景 BGM 芯片 / 事件标注 / 泳道名等）。</summary>
+        public void RefreshFromDesign() => BuildTrack();
+
+        /// <summary>把人物加入当前章节轨道（右栏卡片 / 右键菜单），优先复用空轨道。</summary>
+        public void AddCharacterToTrack(Guid characterId)
+        {
+            if (ViewModel.CurrentChapter is null)
+            {
+                ViewModel.TtsStatus = "请先在左侧选择或新建一个章节";
+                return;
+            }
+            var character = ViewModel.Characters.FirstOrDefault(c => c.Id == characterId);
+            if (character is null) return;
+            var lane = Track.Lanes.FirstOrDefault(l => !l.Unbound && l.CharId == character.Id);
+            if (lane is null)
+            {
+                lane = Track.Lanes.FirstOrDefault(l => l.Unbound);
+                if (lane is not null) BindLane(lane, character);
+                else lane = CreateCharacterLane(character);
+            }
+            lane.Clips.Add(new TrackClip
+            {
+                Start = Math.Min(ClampTime(_playheadTime), TrackSeconds - 3),
+                Dur = 3,
+                Type = "对话",
+                Label = "对话",
+            });
+            ViewModel.SaveStatus = "未保存";
+            ViewModel.TtsStatus = $"已把「{character.Name}」加入轨道 · {Clock(_playheadTime)}";
+            BuildTrack();
+        }
+
+        /// <summary>把事件标注到当前章节轨道播放头（右键菜单）。</summary>
+        public void AddEventMarkById(Guid eventId) => AddEventMark(eventId);
+
+        /// <summary>延长 / 缩短片段时长（右键菜单「延长 1 秒」）。</summary>
+        public void ExtendClip(TrackClip clip, double seconds)
+        {
+            clip.Dur = Math.Clamp(clip.Dur + seconds, 0.5, TrackSeconds - clip.Start);
+            ViewModel.SaveStatus = "未保存";
+            BuildTrack();
         }
 
         private void OnStopTts(object sender, RoutedEventArgs e) => TtsService.Instance.Stop();

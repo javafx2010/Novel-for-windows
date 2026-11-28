@@ -63,6 +63,7 @@
                                             BorderBrush="{ThemeResource WenshuStrokeBrush}"
                                             BorderThickness="1"
                                             Click="OnEventCardClick"
+                                            RightTapped="OnEventCardRightTapped"
                                             CornerRadius="10"
                                             Padding="13,10">
                                             <StackPanel Spacing="6">

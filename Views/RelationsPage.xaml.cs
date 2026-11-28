@@ -138,6 +138,36 @@ namespace Novel.Views
             }
         }
 
+        /// <summary>右键菜单（原型 9.9）：编辑 / 图谱聚焦 / 删除。</summary>
+        private void OnRelationRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not Relationship relation) return;
+            Novel.Services.ContextMenuService.Show(fe, e.GetPosition(fe), relation.Name,
+                new[]
+                {
+                    new Novel.Services.CtxItem("✏️ 编辑关系", () => ViewModel.EditRelationCommand.Execute(relation), "双击"),
+                    new Novel.Services.CtxItem("🕸️ 在图谱中聚焦", () =>
+                    {
+                        ViewModel.ActiveRelationIndex = ViewModel.Relationships.IndexOf(relation);
+                        BuildGraph();
+                        UpdateListState();
+                    }),
+                    Novel.Services.CtxItem.Line(),
+                    new Novel.Services.CtxItem("🗑️ 删除关系", () => ViewModel.DeleteRelationCommand.Execute(relation), Danger: true),
+                });
+            e.Handled = true;
+        }
+
+        /// <summary>从右栏 / 右键菜单「在关系图聚焦」进入事件模式并高亮该事件。</summary>
+        public void FocusEvent(Guid eventId)
+        {
+            ModeChar.IsChecked = false;
+            ModeEvent.IsChecked = true;
+            _activeEventId = eventId;
+            BuildGraph();
+            UpdateListState();
+        }
+
         private void OnEventItemClick(object sender, RoutedEventArgs e)
         {
             if ((sender as FrameworkElement)?.DataContext is TimelineEvent evt)
