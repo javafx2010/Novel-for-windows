@@ -448,11 +448,12 @@ namespace Novel.Views
                 Stroke = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
                 StrokeThickness = 3,
             };
+            var glyph = Services.AvatarCatalog.GlyphOf(character.Avatar);
             var nameText = new TextBlock
             {
-                Text = character.Name,
-                FontSize = 12.5,
-                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                Text = glyph.Length > 0 ? glyph : character.Name,
+                FontSize = glyph.Length > 0 ? 24 : 12.5,
+                FontWeight = glyph.Length > 0 ? Microsoft.UI.Text.FontWeights.Normal : Microsoft.UI.Text.FontWeights.Bold,
                 Foreground = new SolidColorBrush(GColors.White),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,

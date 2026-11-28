@@ -20,6 +20,32 @@ namespace Novel.Services
             throw new NotSupportedException();
     }
 
+    /// <summary>内置头像 id → emoji 字形（无头像返回空串）。</summary>
+    public sealed class AvatarGlyphConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, string language) =>
+            value is string id ? AvatarCatalog.GlyphOf(id) : "";
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>内置头像 id → Visibility（Invert=true 时：无头像才显示）。</summary>
+    public sealed class AvatarToVisibilityConverter : IValueConverter
+    {
+        public bool Invert { get; set; }
+
+        public object Convert(object value, Type targetType, object parameter, string language)
+        {
+            var has = value is string id && AvatarCatalog.Find(id) is not null;
+            if (Invert) has = !has;
+            return has ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+            throw new NotSupportedException();
+    }
+
     /// <summary>取字符串首字，用于人物名册中的印章式字标。</summary>
     public sealed class FirstCharConverter : IValueConverter
     {

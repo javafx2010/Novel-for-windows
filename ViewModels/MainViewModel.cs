@@ -744,6 +744,129 @@ namespace Novel.ViewModels
         private static readonly string[] Palette =
             { "#5B5BD6", "#2E9E6B", "#D98A2B", "#E5484D", "#B8578F", "#5A6B7D" };
 
+        /// <summary>内置头像选择器：人物 / 宠物分组网格，可清空（Tag 为 ""）。</summary>
+        private static StackPanel BuildAvatarPicker(string? initial)
+        {
+            var chosen = initial;
+            var root = new StackPanel { Spacing = 6 };
+            var buttons = new List<(Button Btn, string Id)>();
+
+            void Mark(string? id)
+            {
+                chosen = id;
+                foreach (var (btn, bid) in buttons)
+                {
+                    btn.BorderThickness = bid == (id ?? "") ? new Thickness(2) : new Thickness(1);
+                }
+            }
+
+            foreach (var group in AvatarCatalog.Items.Select(a => a.Group).Distinct())
+            {
+                root.Children.Add(new TextBlock
+                {
+                    Text = group,
+                    FontSize = 10.5,
+                    Foreground = AppBrush("WenshuAccentBrush"),
+                });
+                var wrap = new StackPanel { Spacing = 4 };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                foreach (var item in AvatarCatalog.Items.Where(a => a.Group == group))
+                {
+                    var btn = new Button
+                    {
+                        Tag = item.Id,
+                        Width = 46,
+                        Height = 40,
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(0),
+                        MinHeight = 0,
+                        BorderThickness = new Thickness(1),
+                        Content = new TextBlock
+                        {
+                            Text = item.Glyph,
+                            FontSize = 20,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center,
+                        },
+                    };
+                    ToolTipService.SetToolTip(btn, item.Label);
+                    buttons.Add((btn, item.Id));
+                    row.Children.Add(btn);
+                    if (row.Children.Count == 7)
+                    {
+                        wrap.Children.Add(row);
+                        row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+                    }
+                }
+                if (row.Children.Count > 0) wrap.Children.Add(row);
+                root.Children.Add(wrap);
+            }
+
+            // 「无头像」：回退姓氏首字
+            var clearRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var clearBtn = new Button
+            {
+                Tag = "",
+                Width = 46,
+                Height = 40,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(0),
+                MinHeight = 0,
+                BorderThickness = new Thickness(1),
+                Content = new TextBlock
+                {
+                    Text = "✕",
+                    FontSize = 14,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = AppBrush("WenshuInkTertiaryBrush"),
+                },
+            };
+            ToolTipService.SetToolTip(clearBtn, "无头像（显示姓氏首字）");
+            buttons.Add((clearBtn, ""));
+            clearRow.Children.Add(clearBtn);
+            clearRow.Children.Add(new TextBlock
+            {
+                Text = "清空头像，显示姓氏首字",
+                FontSize = 10.5,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = AppBrush("WenshuInkTertiaryBrush"),
+            });
+            root.Children.Add(clearRow);
+
+            foreach (var (btn, id) in buttons)
+            {
+                var captured = id;
+                btn.Click += (_, _) => Mark(captured);
+            }
+            Mark(initial);
+            return root;
+        }
+
+        /// <summary>递归收集面板中的按钮（头像选择器读取用）。</summary>
+        private static IEnumerable<Button> DescendantButtons(System.Collections.Generic.IEnumerable<UIElement> children)
+        {
+            foreach (var child in children)
+            {
+                switch (child)
+                {
+                    case Button b:
+                        yield return b;
+                        break;
+                    case StackPanel sp:
+                        foreach (var b in DescendantButtons(sp.Children)) yield return b;
+                        break;
+                }
+            }
+        }
+
+        /// <summary>读取头像选择器最终选中项。</summary>
+        private static string? chosenAvatar(StackPanel picker)
+        {
+            var btn = DescendantButtons(picker.Children).FirstOrDefault(b => b.BorderThickness.Left > 1);
+            return btn?.Tag as string is { Length: > 0 } id ? id : null;
+        }
+
         /// <summary>色板行：点击选择颜色。</summary>
         private static StackPanel BuildPalette(string initial, out Action<string> apply)
         {
@@ -887,12 +1010,15 @@ namespace Novel.ViewModels
                 Text = character.Description,
             };
             var tags = new TextBox { PlaceholderText = "标签（逗号分隔）", Text = character.Tags };
+            var avatarPicker = BuildAvatarPicker(character.Avatar);
             var palette = BuildPalette(character.Color, out var applyColor);
             var panel = new StackPanel { Spacing = 10 };
             panel.Children.Add(name);
             panel.Children.Add(role);
             panel.Children.Add(desc);
             panel.Children.Add(tags);
+            panel.Children.Add(new TextBlock { Text = "内置头像", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(avatarPicker);
             panel.Children.Add(new TextBlock { Text = "颜色", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
             panel.Children.Add(palette);
 
@@ -911,6 +1037,7 @@ namespace Novel.ViewModels
             character.Role = role.Text.Trim();
             character.Description = desc.Text.Trim();
             character.Tags = tags.Text.Trim();
+            character.Avatar = chosenAvatar(avatarPicker);
             character.Color = chosenColor(palette);
             PovOptions.Remove(character.Name);
             PovOptions.Add(character.Name);
@@ -1083,11 +1210,14 @@ namespace Novel.ViewModels
                 TextWrapping = TextWrapping.Wrap,
             };
             var tags = new TextBox { PlaceholderText = "标签（逗号分隔）" };
+            var avatarPicker = BuildAvatarPicker(null);
             var panel = new StackPanel { Spacing = 12 };
             panel.Children.Add(name);
             panel.Children.Add(role);
             panel.Children.Add(desc);
             panel.Children.Add(tags);
+            panel.Children.Add(new TextBlock { Text = "内置头像", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(avatarPicker);
             var dialog = new ContentDialog
             {
                 Title = "添加人物",
@@ -1106,6 +1236,7 @@ namespace Novel.ViewModels
                 Role = role.Text.Trim(),
                 Description = desc.Text.Trim(),
                 Tags = tags.Text.Trim(),
+                Avatar = chosenAvatar(avatarPicker),
                 Color = "#5B5BD6",
                 X = 200 + Random.Shared.Next(0, 380),
                 Y = 120 + Random.Shared.Next(0, 280),

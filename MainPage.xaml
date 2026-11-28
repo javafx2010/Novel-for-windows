@@ -15,6 +15,9 @@
         <conv:StatusToBrushConverter x:Key="StatusBrush" />
         <conv:HexToBrushConverter x:Key="HexBrush" />
         <conv:FirstCharConverter x:Key="FirstChar" />
+        <conv:AvatarGlyphConverter x:Key="AvatarGlyph" />
+        <conv:AvatarToVisibilityConverter x:Key="HasAvatar" />
+        <conv:AvatarToVisibilityConverter x:Key="NoAvatar" Invert="True" />
         <conv:NonEmptyToVisibilityConverter x:Key="NonEmptyToVis" />
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
         <conv:DateTimeToShortTextConverter x:Key="NoteTime" />
@@ -498,13 +501,23 @@
                                                         VerticalAlignment="Top"
                                                         Background="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}"
                                                         CornerRadius="20">
-                                                        <TextBlock
-                                                            HorizontalAlignment="Center"
-                                                            VerticalAlignment="Center"
-                                                            FontSize="15"
-                                                            FontWeight="Bold"
-                                                            Foreground="White"
-                                                            Text="{x:Bind Name, Mode=OneWay, Converter={StaticResource FirstChar}}" />
+                                                        <Grid>
+                                                            <TextBlock
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="17"
+                                                                Foreground="White"
+                                                                Text="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource AvatarGlyph}}"
+                                                                Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource HasAvatar}}" />
+                                                            <TextBlock
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                FontSize="15"
+                                                                FontWeight="Bold"
+                                                                Foreground="White"
+                                                                Text="{x:Bind Name, Mode=OneWay, Converter={StaticResource FirstChar}}"
+                                                                Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource NoAvatar}}" />
+                                                        </Grid>
                                                     </Border>
                                                     <StackPanel Width="170" Spacing="2">
                                                         <TextBlock FontSize="13.5" FontWeight="Bold" Text="{x:Bind Name, Mode=OneWay}" />

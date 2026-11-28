@@ -13,6 +13,9 @@
 
     <Page.Resources>
         <conv:HexToBrushConverter x:Key="HexToBrush" />
+        <conv:AvatarGlyphConverter x:Key="AvatarGlyph" />
+        <conv:AvatarToVisibilityConverter x:Key="HasAvatar" />
+        <conv:AvatarToVisibilityConverter x:Key="NoAvatar" Invert="True" />
         <Style x:Key="PoolCard" TargetType="Border">
             <Setter Property="Background" Value="{ThemeResource WenshuCardBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
@@ -119,13 +122,23 @@
                                             Height="44"
                                             CornerRadius="22"
                                             Background="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexToBrush}}">
-                                            <TextBlock
-                                                FontSize="18"
-                                                FontWeight="Bold"
-                                                Foreground="White"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center"
-                                                Text="{x:Bind Name, Mode=OneWay}" />
+                                            <Grid>
+                                                <TextBlock
+                                                    FontSize="20"
+                                                    Foreground="White"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    Text="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource AvatarGlyph}}"
+                                                    Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource HasAvatar}}" />
+                                                <TextBlock
+                                                    FontSize="18"
+                                                    FontWeight="Bold"
+                                                    Foreground="White"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    Text="{x:Bind Name, Mode=OneWay}"
+                                                    Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource NoAvatar}}" />
+                                            </Grid>
                                         </Border>
                                         <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
                                             <TextBlock FontSize="14.5" FontWeight="Bold" Foreground="{ThemeResource WenshuInkBrush}" Text="{x:Bind Name, Mode=OneWay}" />

@@ -110,6 +110,9 @@ namespace Novel.Models
         /// <summary>节点颜色（#RRGGBB）。</summary>
         [ObservableProperty] private string _color = "#5B5BD6";
 
+        /// <summary>内置头像 id（AvatarCatalog），空则回退姓氏首字。</summary>
+        [ObservableProperty] private string? _avatar;
+
         /// <summary>标签拆分（chips 展示用）。</summary>
         [JsonIgnore]
         public string[] TagList => Tags
