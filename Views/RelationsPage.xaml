@@ -35,12 +35,21 @@
                         Foreground="{ThemeResource WenshuInkBrush}"
                         Text="人物关系" />
                     <TextBlock
+                        x:Name="RelSub"
                         Margin="0,3,0,14"
                         FontSize="12"
                         Foreground="{ThemeResource WenshuInkTertiaryBrush}"
                         Text="拖动节点重新布局；点击右侧关系条目可在图中高亮对照。" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                    <ComboBox
+                        x:Name="RelFilterBox"
+                        Width="168"
+                        MinHeight="0"
+                        Padding="10,4"
+                        FontSize="12"
+                        SelectionChanged="OnRelFilterChanged"
+                        ToolTipService.ToolTip="按分卷或章节过滤图谱" />
                     <ToggleButton x:Name="ModeChar" Click="OnGraphModeClick" IsChecked="True" CornerRadius="9" Padding="12,5" FontSize="12" MinHeight="0" Content="人物 ⇄ 人物" />
                     <ToggleButton x:Name="ModeEvent" Click="OnGraphModeClick" CornerRadius="9" Padding="12,5" FontSize="12" MinHeight="0" Content="事件 → 人物" />
                 </StackPanel>
@@ -106,46 +115,102 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <ScrollViewer Grid.Row="2">
-                        <ItemsControl ItemsSource="{x:Bind ViewModel.Relationships, Mode=OneWay}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="m:Relationship">
-                                    <Button
-                                        Margin="0,4"
-                                        HorizontalAlignment="Stretch"
-                                        HorizontalContentAlignment="Stretch"
-                                        Background="{ThemeResource WenshuCardBrush}"
-                                        BorderBrush="{ThemeResource WenshuStrokeBrush}"
-                                        BorderThickness="1"
-                                        Click="OnRelationClick"
-                                        CornerRadius="9"
-                                        MinHeight="0"
-                                        Padding="11,9">
-                                        <StackPanel Spacing="5">
-                                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                                <Ellipse Width="9" Height="9" Fill="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}" />
-                                                <TextBlock FontSize="12.5" FontWeight="Bold" Text="{x:Bind Name, Mode=OneWay}" />
-                                                <Border Padding="7,2" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="10">
-                                                    <TextBlock FontSize="10" Foreground="{ThemeResource WenshuAccentBrush}" Text="{x:Bind Type, Mode=OneWay}" />
-                                                </Border>
-                                            </StackPanel>
-                                            <TextBlock
-                                                FontSize="11.5"
-                                                Foreground="{ThemeResource WenshuInkSecondaryBrush}"
-                                                Text="{x:Bind EndpointsText, Mode=OneWay}" />
-                                            <TextBlock
-                                                FontSize="11.5"
-                                                Foreground="{ThemeResource WenshuInkTertiaryBrush}"
-                                                LineHeight="17"
-                                                Text="{x:Bind Description, Mode=OneWay}"
-                                                TextTrimming="CharacterEllipsis"
-                                                Visibility="{x:Bind Description, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}" />
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
+                    <Grid Grid.Row="2">
+                        <ScrollViewer x:Name="RelationsList">
+                            <StackPanel>
+                                <TextBlock
+                                    x:Name="RelationsEmpty"
+                                    Margin="0,16"
+                                    FontSize="11.5"
+                                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                    Text="当前范围内暂无人物关系"
+                                    Visibility="Collapsed" />
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.FilteredRelationships, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:Relationship">
+                                            <Button
+                                                Margin="0,4"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Stretch"
+                                                Background="{ThemeResource WenshuCardBrush}"
+                                                BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                                                BorderThickness="1"
+                                                Click="OnRelationClick"
+                                                CornerRadius="9"
+                                                MinHeight="0"
+                                                Padding="11,9">
+                                                <StackPanel Spacing="5">
+                                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                                        <Ellipse Width="9" Height="9" Fill="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}" />
+                                                        <TextBlock FontSize="12.5" FontWeight="Bold" Text="{x:Bind Name, Mode=OneWay}" />
+                                                        <Border Padding="7,2" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="10">
+                                                            <TextBlock FontSize="10" Foreground="{ThemeResource WenshuAccentBrush}" Text="{x:Bind Type, Mode=OneWay}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock
+                                                        FontSize="11.5"
+                                                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                                        Text="{x:Bind EndpointsText, Mode=OneWay}" />
+                                                    <TextBlock
+                                                        FontSize="11.5"
+                                                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                                        LineHeight="17"
+                                                        Text="{x:Bind Description, Mode=OneWay}"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        Visibility="{x:Bind Description, Mode=OneWay, Converter={StaticResource NonEmptyToVis}}" />
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer x:Name="EventList" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock
+                                    x:Name="EventsEmpty"
+                                    Margin="0,16"
+                                    FontSize="11.5"
+                                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                    Text="当前范围内暂无事件"
+                                    Visibility="Collapsed" />
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.FilteredTimelineEvents, Mode=OneWay}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="m:TimelineEvent">
+                                            <Button
+                                                Margin="0,4"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Stretch"
+                                                Background="{ThemeResource WenshuCardBrush}"
+                                                BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                                                BorderThickness="1"
+                                                Click="OnEventItemClick"
+                                                CornerRadius="9"
+                                                MinHeight="0"
+                                                Padding="11,9">
+                                                <StackPanel Spacing="5">
+                                                    <StackPanel Orientation="Horizontal" Spacing="7">
+                                                        <Ellipse Width="9" Height="9" Fill="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}" />
+                                                        <TextBlock FontSize="12.5" FontWeight="Bold" Text="{x:Bind DisplayTitle, Mode=OneWay}" />
+                                                        <Border Padding="7,2" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="10">
+                                                            <TextBlock FontSize="10" Foreground="{ThemeResource WenshuAccentBrush}" Text="{x:Bind EType, Mode=OneWay}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock FontSize="11.5" Foreground="{ThemeResource WenshuInkSecondaryBrush}" Text="{x:Bind Date, Mode=OneWay}" />
+                                                    <TextBlock
+                                                        FontSize="11.5"
+                                                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                                        LineHeight="17"
+                                                        Text="{x:Bind Text, Mode=OneWay}"
+                                                        TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
 
                     <Button
                         Grid.Row="3"

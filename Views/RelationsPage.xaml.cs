@@ -17,6 +17,8 @@ namespace Novel.Views
         public MainViewModel ViewModel => App.MainViewModel;
 
         private bool _layoutSuspended;
+        private bool _fillingFilter;
+        private Guid _activeEventId = Guid.Empty;
 
         public RelationsPage()
         {
@@ -30,9 +32,20 @@ namespace Novel.Views
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-            ViewModel.Relationships.CollectionChanged += (_, _) => BuildGraph();
-            ViewModel.Characters.CollectionChanged += (_, _) => BuildGraph();
+            ViewModel.Relationships.CollectionChanged += (_, _) => { ViewModel.RefreshRelScope(); BuildGraph(); };
+            ViewModel.Characters.CollectionChanged += (_, _) => { ViewModel.RefreshRelScope(); BuildGraph(); };
+            FillRelFilter();
             BuildGraph();
+        }
+
+        protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+        {
+            base.OnNavigatedTo(e);
+            if (IsLoaded)
+            {
+                FillRelFilter();
+                BuildGraph();
+            }
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
@@ -44,8 +57,65 @@ namespace Novel.Views
 
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(MainViewModel.ActiveRelationIndex)) BuildGraph();
-            if (e.PropertyName == nameof(MainViewModel.TimelineEvents)) BuildGraph();
+            if (e.PropertyName is nameof(MainViewModel.ActiveRelationIndex)
+                or nameof(MainViewModel.TimelineEvents)
+                or nameof(MainViewModel.RelationFilter))
+            {
+                BuildGraph();
+            }
+        }
+
+        // ———— 范围过滤 ————
+
+        private void FillRelFilter()
+        {
+            _fillingFilter = true;
+            try
+            {
+                RelFilterBox.Items.Clear();
+                RelFilterBox.Items.Add(new ComboBoxItem { Content = "全部范围", Tag = "" });
+                foreach (var volume in ViewModel.Volumes)
+                {
+                    RelFilterBox.Items.Add(new ComboBoxItem
+                    {
+                        Content = volume.Title,
+                        Tag = $"v:{volume.Id}",
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    });
+                    foreach (var chapter in volume.Chapters)
+                    {
+                        RelFilterBox.Items.Add(new ComboBoxItem
+                        {
+                            Content = "　└ " + chapter.Title,
+                            Tag = $"c:{chapter.Id}",
+                        });
+                    }
+                }
+
+                var current = ViewModel.RelationFilter ?? "";
+                var selected = 0;
+                for (var i = 0; i < RelFilterBox.Items.Count; i++)
+                {
+                    if (RelFilterBox.Items[i] is ComboBoxItem item && (item.Tag as string ?? "") == current)
+                    {
+                        selected = i;
+                        break;
+                    }
+                }
+                RelFilterBox.SelectedIndex = selected;
+            }
+            finally
+            {
+                _fillingFilter = false;
+            }
+        }
+
+        private void OnRelFilterChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_fillingFilter) return;
+            var value = (RelFilterBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
+            ViewModel.RelationFilter = value;
+            UpdateListState();
         }
 
         private bool IsEventMode => ModeEvent?.IsChecked == true;
@@ -55,6 +125,7 @@ namespace Novel.Views
             // 两个模式按钮互斥
             ModeChar.IsChecked = sender == ModeChar;
             ModeEvent.IsChecked = sender == ModeEvent;
+            _activeEventId = Guid.Empty;
             BuildGraph();
         }
 
@@ -65,6 +136,37 @@ namespace Novel.Views
                 var index = ViewModel.Relationships.IndexOf(relation);
                 ViewModel.ActiveRelationIndex = ViewModel.ActiveRelationIndex == index ? -1 : index;
             }
+        }
+
+        private void OnEventItemClick(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is TimelineEvent evt)
+            {
+                _activeEventId = _activeEventId == evt.Id ? Guid.Empty : evt.Id;
+                BuildGraph();
+            }
+        }
+
+        /// <summary>同步副标题、列表显隐与空状态。</summary>
+        private void UpdateListState()
+        {
+            var isEvent = IsEventMode;
+            var baseText = isEvent
+                ? "方形节点为事件，圆形节点为人物，连线表示「该事件涉及该人物」· 点击节点或右侧条目高亮"
+                : "拖动节点可调整布局 · 点击右侧条目可在图中定位与高亮 · 连线颜色对应关系类型";
+            var scope = ViewModel.RelFilterLabel;
+            RelSub.Text = scope == "全部范围"
+                ? baseText
+                : baseText + " · 当前范围：" + scope;
+
+            RelationsList.Visibility = isEvent ? Visibility.Collapsed : Visibility.Visible;
+            EventList.Visibility = isEvent ? Visibility.Visible : Visibility.Collapsed;
+            RelationsEmpty.Visibility = !isEvent && ViewModel.FilteredRelationships.Count == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            EventsEmpty.Visibility = isEvent && ViewModel.FilteredTimelineEvents.Count == 0
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         // ———————————————————— 绘图 ————————————————————
@@ -90,6 +192,11 @@ namespace Novel.Views
 
             var nodeById = ViewModel.Characters.ToDictionary(c => c.Id, c => c);
             var highlight = ViewModel.ActiveRelationIndex >= 0 ? ViewModel.ActiveRelationIndex : -1;
+            var scope = ViewModel.RelScopeIds;
+            var inScope = ViewModel.Characters
+                .Where(c => ViewModel.CharInScope(c, scope))
+                .Select(c => c.Id)
+                .ToHashSet();
 
             // 连线（先画线，后画节点，保证节点覆盖端点）
             for (var i = 0; i < ViewModel.Relationships.Count; i++)
@@ -97,6 +204,7 @@ namespace Novel.Views
                 var relation = ViewModel.Relationships[i];
                 if (!nodeById.TryGetValue(relation.FromId, out var from)
                     || !nodeById.TryGetValue(relation.ToId, out var to)) continue;
+                if (!inScope.Contains(from.Id) || !inScope.Contains(to.Id)) continue;
 
                 var dimmed = highlight >= 0 && highlight != i;
                 var color = HexColor(relation.Color, Color.FromArgb(255, 91, 91, 214));
@@ -149,31 +257,57 @@ namespace Novel.Views
             // 节点
             foreach (var character in ViewModel.Characters)
             {
+                if (!inScope.Contains(character.Id)) continue;
                 var dimmed = highlight >= 0
                     && !ViewModel.Relationships.Any(r =>
                         (r.FromId == character.Id || r.ToId == character.Id)
                         && ViewModel.Relationships.IndexOf(r) == highlight);
                 DrawCharacterNode(character, dimmed);
             }
+
+            if (inScope.Count == 0) AddGraphHint("当前范围内暂无出场人物");
+            UpdateListState();
+        }
+
+        private void AddGraphHint(string text)
+        {
+            var hint = new TextBlock
+            {
+                Text = text,
+                FontSize = 13,
+                Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(InkTertiary),
+            };
+            Canvas.SetLeft(hint, 280);
+            Canvas.SetTop(hint, 235);
+            Graph.Children.Add(hint);
         }
 
         /// <summary>事件 → 人物图：事件节点连线到其出场角色。</summary>
         private void BuildEventGraph()
         {
             var nodeById = ViewModel.Characters.ToDictionary(c => c.Id, c => c);
+            var scope = ViewModel.RelScopeIds;
+            var events = ViewModel.TimelineEvents
+                .Where(e => ViewModel.EventInScope(e, scope))
+                .ToList();
+            var shownChars = events.SelectMany(e => e.CharacterIds).ToHashSet();
 
-            // 角色节点（沿用人物关系图坐标）
+            // 角色节点：仅显示范围内事件涉及的人物
             foreach (var character in ViewModel.Characters)
             {
-                DrawCharacterNode(character, false);
+                if (!shownChars.Contains(character.Id)) continue;
+                var dimmed = _activeEventId != Guid.Empty
+                    && !events.Any(e => e.Id == _activeEventId && e.CharacterIds.Contains(character.Id));
+                DrawCharacterNode(character, dimmed);
             }
 
             // 事件节点：三列自动布局
             const double colWidth = 240;
             const double rowHeight = 110;
             var index = 0;
-            foreach (var evt in ViewModel.TimelineEvents)
+            foreach (var evt in events)
             {
+                var dimEvent = _activeEventId != Guid.Empty && _activeEventId != evt.Id;
                 var col = index % 3;
                 var row = index / 3;
                 var x = 120 + col * colWidth;
@@ -192,8 +326,8 @@ namespace Novel.Views
                         X2 = character.X,
                         Y2 = character.Y,
                         Stroke = new SolidColorBrush(color),
-                        StrokeThickness = 1.6,
-                        Opacity = 0.7,
+                        StrokeThickness = dimEvent ? 1.2 : (_activeEventId == evt.Id ? 2.6 : 1.6),
+                        Opacity = dimEvent ? 0.15 : 0.7,
                     };
                     Graph.Children.Add(line);
                 }
@@ -206,7 +340,8 @@ namespace Novel.Views
                     CornerRadius = new CornerRadius(12),
                     Background = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
                     BorderBrush = new SolidColorBrush(color),
-                    BorderThickness = new Thickness(1.6),
+                    BorderThickness = _activeEventId == evt.Id ? new Thickness(2.6) : new Thickness(1.6),
+                    Opacity = dimEvent ? 0.3 : 1,
                 };
                 var stack = new StackPanel { Spacing = 3 };
                 stack.Children.Add(new TextBlock
@@ -234,6 +369,9 @@ namespace Novel.Views
                 Graph.Children.Add(node);
                 index++;
             }
+
+            if (events.Count == 0) AddGraphHint("当前范围内暂无事件");
+            UpdateListState();
         }
 
         /// <summary>绘制角色节点（两种模式共用）。</summary>

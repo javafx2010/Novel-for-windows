@@ -21,6 +21,13 @@
             <Setter Property="Padding" Value="14" />
             <Setter Property="Margin" Value="0,0,14,14" />
         </Style>
+        <Style x:Key="PoolAddBtn" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="Background" Value="{ThemeResource WenshuCardBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="14,30" />
+            <Setter Property="Margin" Value="0,0,14,14" />
+        </Style>
         <Style x:Key="ChipBtn" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
@@ -303,14 +310,12 @@
                 <StackPanel Orientation="Horizontal" Spacing="14">
                     <Button
                         Click="OnAddCharacter"
-                        Style="{StaticResource PoolCard}"
-                        Padding="14,30">
+                        Style="{StaticResource PoolAddBtn}">
                         <TextBlock FontSize="13" Foreground="{ThemeResource WenshuAccentBrush}" Text="+ 新建角色" />
                     </Button>
                     <Button
                         Click="OnAddEvent"
-                        Style="{StaticResource PoolCard}"
-                        Padding="14,30">
+                        Style="{StaticResource PoolAddBtn}">
                         <TextBlock FontSize="13" Foreground="{ThemeResource WenshuAccentBrush}" Text="+ 新建事件" />
                     </Button>
                 </StackPanel>

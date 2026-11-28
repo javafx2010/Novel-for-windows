@@ -63,6 +63,95 @@ namespace Novel.ViewModels
         [ObservableProperty] private int _activeRelationIndex = -1;
         [ObservableProperty] private string _bookTitle = "";
 
+        // ———— 关系图：按分卷 / 章节过滤 ————
+
+        /// <summary>过滤值："" 全部、"v:&lt;guid&gt;" 分卷、"c:&lt;guid&gt;" 章节。</summary>
+        [ObservableProperty] private string _relationFilter = "";
+
+        partial void OnRelationFilterChanged(string value) => RefreshRelScope();
+
+        /// <summary>当前范围内章节 Id 集合；null 表示全部范围。</summary>
+        public HashSet<Guid>? RelScopeIds { get; private set; }
+
+        /// <summary>当前范围标签（副标题显示）。</summary>
+        public string RelFilterLabel { get; private set; } = "全部范围";
+
+        /// <summary>按范围过滤后的人物关系（右侧列表）。</summary>
+        public ObservableCollection<Relationship> FilteredRelationships { get; } = new();
+
+        /// <summary>按范围过滤后的事件（事件模式右侧列表）。</summary>
+        public ObservableCollection<TimelineEvent> FilteredTimelineEvents { get; } = new();
+
+        /// <summary>重新计算范围、右侧列表与标签。</summary>
+        public void RefreshRelScope()
+        {
+            var filter = RelationFilter ?? "";
+            HashSet<Guid>? ids = null;
+            var label = "全部范围";
+
+            if (filter.StartsWith("c:", StringComparison.Ordinal)
+                && Guid.TryParse(filter[2..], out var chapterId))
+            {
+                var chapter = Volumes.SelectMany(v => v.Chapters).FirstOrDefault(c => c.Id == chapterId);
+                if (chapter is not null)
+                {
+                    ids = new HashSet<Guid> { chapterId };
+                    label = chapter.Title;
+                }
+            }
+            else if (filter.StartsWith("v:", StringComparison.Ordinal)
+                && Guid.TryParse(filter[2..], out var volumeId))
+            {
+                var volume = Volumes.FirstOrDefault(v => v.Id == volumeId);
+                if (volume is not null)
+                {
+                    ids = volume.Chapters.Select(c => c.Id).ToHashSet();
+                    label = volume.Title;
+                }
+            }
+
+            RelScopeIds = ids;
+            RelFilterLabel = label;
+
+            FilteredRelationships.Clear();
+            foreach (var relation in Relationships)
+            {
+                var from = Characters.FirstOrDefault(c => c.Id == relation.FromId);
+                var to = Characters.FirstOrDefault(c => c.Id == relation.ToId);
+                if (from is not null && to is not null
+                    && CharInScope(from, ids) && CharInScope(to, ids))
+                {
+                    FilteredRelationships.Add(relation);
+                }
+            }
+
+            FilteredTimelineEvents.Clear();
+            foreach (var e in TimelineEvents)
+            {
+                if (EventInScope(e, ids)) FilteredTimelineEvents.Add(e);
+            }
+
+            OnPropertyChanged(nameof(RelFilterLabel));
+            OnPropertyChanged(nameof(RelationFilter));
+        }
+
+        /// <summary>角色是否在范围内：以参演章节判定；未维护时按参与事件推导。</summary>
+        public bool CharInScope(Character character, HashSet<Guid>? ids)
+        {
+            if (ids is null) return true;
+            if (character.ChapterIds.Any(ids.Contains)) return true;
+            // 兼容旧项目：角色未登记参演章节时，用其参与事件的关联章节推导
+            return TimelineEvents.Any(e =>
+                e.CharacterIds.Contains(character.Id) && e.EffectiveChapterIds.Any(ids.Contains));
+        }
+
+        /// <summary>事件是否在范围内：以关联章节判定。</summary>
+        public bool EventInScope(TimelineEvent e, HashSet<Guid>? ids)
+        {
+            if (ids is null) return true;
+            return e.EffectiveChapterIds.Any(ids.Contains);
+        }
+
         public string CurrentFilePath { get; private set; } = "";
 
         /// <summary>本次运行期间新增的字数（叠加到今日目标上）。</summary>
@@ -433,6 +522,7 @@ namespace Novel.ViewModels
                     .ToList();
             }
             OnPropertyChanged(nameof(TimelineEvents));
+            RefreshRelScope();
         }
 
         [RelayCommand]
@@ -475,6 +565,7 @@ namespace Novel.ViewModels
             CurrentViewKey = "editor";
             RebuildTree();
             RefreshCounts();
+            RefreshRelScope();
             SaveStatus = "未保存";
         }
 
