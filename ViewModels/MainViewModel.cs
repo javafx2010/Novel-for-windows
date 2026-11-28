@@ -27,6 +27,8 @@ namespace Novel.ViewModels
         public required string Title { get; init; }
         public required ObservableCollection<Chapter> Chapters { get; init; }
         public string WordsText { get; init; } = "";
+        /// <summary>搜索过滤时隐藏每卷末尾的「双击新建章节」空白行。</summary>
+        public bool CanAddChapter { get; init; } = true;
     }
 
     /// <summary>时间线按分卷分组（分组头 + 事件卡网格）。</summary>
@@ -71,6 +73,15 @@ namespace Novel.ViewModels
         [ObservableProperty] private bool _ttsPaused;
         [ObservableProperty] private int _activeRelationIndex = -1;
         [ObservableProperty] private string _bookTitle = "";
+
+        /// <summary>
+        /// 当前锁定的轨道所属人物 Id：null 表示未锁定（人物池全部可选）；
+        /// Guid.Empty 表示旁白轨；其余为具体人物。一条轨道只允许放同一人物的片段。
+        /// </summary>
+        [ObservableProperty] private Guid? _activeLaneCharId;
+
+        /// <summary>当前锁定轨道的显示名，用于人物池提示。</summary>
+        [ObservableProperty] private string _activeLaneName = "";
 
         // ———— 关系图：按分卷 / 章节过滤 ————
 
@@ -163,7 +174,11 @@ namespace Novel.ViewModels
 
         // ———— 右侧栏：本章出场人物 / 本章关联事件 ————
 
-        /// <summary>仅当前章节出场的角色。</summary>
+        /// <summary>
+        /// 仅当前章节出场的角色。
+        /// 章节轨道已生成时以人物泳道为权威来源（增删人物轨会实时同步）；
+        /// 轨道尚未惰性生成时回退到参演章节 / 事件推导。
+        /// </summary>
         public ObservableCollection<Character> ChapterCharacters { get; } = new();
 
         /// <summary>仅当前章节关联的事件。</summary>
@@ -179,6 +194,49 @@ namespace Novel.ViewModels
         public bool NoChapterEvents => ChapterEvents.Count == 0;
         public bool NoChapterScenes => ChapterScenes.Count == 0;
 
+        /// <summary>
+        /// 计算本章出场人物：轨道已生成时按人物泳道顺序取（跳过旁白轨与预留空轨），
+        /// 未生成时按参演章节 / 参与事件推导。
+        /// </summary>
+        private List<Character> ComputeChapterCharacters(Chapter chapter)
+        {
+            var result = new List<Character>();
+            if (chapter.Track is { } track)
+            {
+                var seen = new HashSet<Guid>();
+                foreach (var lane in track.Lanes)
+                {
+                    if (lane.Unbound || lane.CharId == Guid.Empty || !seen.Add(lane.CharId)) continue;
+                    var character = Characters.FirstOrDefault(c => c.Id == lane.CharId);
+                    if (character is not null) result.Add(character);
+                }
+            }
+            else
+            {
+                var ids = new HashSet<Guid> { chapter.Id };
+                foreach (var character in Characters)
+                {
+                    if (CharInScope(character, ids)) result.Add(character);
+                }
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 轨道上增删 / 重排人物泳道后调用，使右栏「本章出场人物」与轨道保持一致。
+        /// 仅在内容变化时重建集合，避免 BuildTrack 高频调用导致右栏闪烁。
+        /// </summary>
+        public void SyncChapterCharactersFromTrack()
+        {
+            if (CurrentChapter is not { } chapter) return;
+            var wanted = ComputeChapterCharacters(chapter);
+            if (ChapterCharacters.SequenceEqual(wanted)) return;
+            ChapterCharacters.Clear();
+            foreach (var character in wanted) ChapterCharacters.Add(character);
+            OnPropertyChanged(nameof(ChapterCharsHeader));
+            OnPropertyChanged(nameof(NoChapterCharacters));
+        }
+
         /// <summary>按当前章节重算右侧栏三个分区。</summary>
         public void RefreshChapterSide()
         {
@@ -188,10 +246,8 @@ namespace Novel.ViewModels
             if (CurrentChapter is { } chapter)
             {
                 var ids = new HashSet<Guid> { chapter.Id };
-                foreach (var character in Characters)
-                {
-                    if (CharInScope(character, ids)) ChapterCharacters.Add(character);
-                }
+                foreach (var character in ComputeChapterCharacters(chapter))
+                    ChapterCharacters.Add(character);
                 foreach (var e in TimelineEvents)
                 {
                     if (EventInScope(e, ids)) ChapterEvents.Add(e);
@@ -405,6 +461,9 @@ namespace Novel.ViewModels
 
         public bool HasCurrentChapter => CurrentChapter is not null;
 
+        /// <summary>章节 / 分卷标题被改后通知依赖面包屑的界面（标题栏、轨道页）。</summary>
+        public void NotifyBreadcrumbChanged() => OnPropertyChanged(nameof(BreadcrumbText));
+
         partial void OnCurrentChapterChanged(Chapter? value)
         {
             OnPropertyChanged(nameof(BreadcrumbText));
@@ -532,6 +591,7 @@ namespace Novel.ViewModels
                     Title = v.Title,
                     Chapters = new ObservableCollection<Chapter>(chapters),
                     WordsText = $"{Format(v.Chapters.Sum(c => c.WordCount))} 字",
+                    CanAddChapter = kw.Length == 0,
                 });
             }
         }
@@ -693,24 +753,25 @@ namespace Novel.ViewModels
             PersistPrefs();
         }
 
-        [RelayCommand]
-        private void NewChapter()
+        /// <summary>
+        /// 章节树每卷末尾空白行输入标题后新建章节。直接写入 Volume.Chapters
+        /// （TreeNodes 只是搜索用的快照），并自动打开新章节。
+        /// </summary>
+        public Chapter? AddChapterToVolume(Volume? volume, string title)
         {
-            var volume = Volumes.FirstOrDefault();
+            var name = title?.Trim() ?? "";
+            if (name.Length == 0) return null; // 空标题视为放弃，不产生「未命名」章节
+
+            volume ??= Volumes.FirstOrDefault();
             if (volume is null)
             {
                 volume = new Volume { Title = "第一卷" };
                 Volumes.Add(volume);
             }
-            var n = 1;
-            foreach (var c in Volumes.SelectMany(v => v.Chapters))
-            {
-                var m = System.Text.RegularExpressions.Regex.Match(c.Title, @"新章节\s*(\d+)");
-                if (m.Success && int.TryParse(m.Groups[1].Value, out var k)) n = Math.Max(n, k + 1);
-            }
+
             var chapter = new Chapter
             {
-                Title = $"新章节 {n}",
+                Title = name,
                 Status = ChapterStatus.Draft,
                 Rtf = RtfText.FromParagraphs("（开始写下你的故事…）"),
             };
@@ -720,7 +781,10 @@ namespace Novel.ViewModels
             RebuildTree();
             RefreshCounts();
             RefreshRelScope();
+            RefreshPoolRefs();
+            PersistPrefs();
             SaveStatus = "未保存";
+            return chapter;
         }
 
         [RelayCommand]
@@ -1316,6 +1380,26 @@ namespace Novel.ViewModels
             return scene;
         }
 
+        /// <summary>
+        /// 直接新建场景并收入场景池（轨道场景带右键「直接添加场景」用），不弹设计抽屉。
+        /// 按序自动命名、关联指定章节、刷新资源池与本章侧栏，返回新场景供轨道标注。
+        /// </summary>
+        public Scene AddQuickScene(Guid? chapterId = null)
+        {
+            var n = 1;
+            while (Scenes.Any(s => s.Name == $"新场景 {n}")) n++;
+            var scene = new Scene
+            {
+                Name = $"新场景 {n}",
+                Color = Palette[Scenes.Count % Palette.Length],
+            };
+            if (chapterId is { } id) scene.ChapterIds.Add(id);
+            Scenes.Add(scene);
+            RefreshPoolRefs();
+            SaveStatus = "未保存";
+            return scene;
+        }
+
         /// <summary>「设计」→ 右侧滑入场景设计抽屉（原型 7.4 / 8.1）。</summary>
         [RelayCommand]
         private void EditScene(Scene? scene)
@@ -1482,7 +1566,7 @@ namespace Novel.ViewModels
                     CharId = character.Id,
                     Name = character.Name,
                     Color = character.Color,
-                    Clips = { new TrackClip { Start = 6 + laneIndex * 4, Dur = 4, Type = "对话", Label = "对话" } },
+                    Clips = { new TrackClip { Start = 6 + laneIndex * 4, Dur = 8, Type = "对话", Label = "对话" } },
                 });
                 laneIndex++;
             }
@@ -1491,7 +1575,7 @@ namespace Novel.ViewModels
             foreach (var evt in TimelineEvents)
             {
                 if (!EventInScope(evt, ids)) continue;
-                track.Events.Add(new TrackMark { RefId = evt.Id, Start = markStart, Dur = 4 });
+                track.Events.Add(new TrackMark { RefId = evt.Id, Start = markStart, Dur = 6 });
                 markStart += 8;
             }
             var sceneStart = 0.0;

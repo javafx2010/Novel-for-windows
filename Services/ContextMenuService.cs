@@ -63,7 +63,7 @@ public static class ContextMenuService
     public static CtxItem[] ChapterItems(Models.Chapter chapter) =>
         new[]
         {
-            new CtxItem("✏️ 重命名章节", () => UiShell.Main?.RenameChapter(chapter), "双击标题"),
+            new CtxItem("✏️ 重命名章节", () => UiShell.Main?.RenameChapter(chapter)),
             CtxItem.Line(),
             new CtxItem("🎬 打开轨道设计", () => UiShell.Vm.OpenChapterCommand.Execute(chapter)),
             new CtxItem("🔍 在全文检索中定位", () =>

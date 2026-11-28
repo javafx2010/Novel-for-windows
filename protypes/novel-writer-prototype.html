@@ -982,6 +982,62 @@ body[data-theme="dark"] .ctx-menu{background:rgba(44,44,46,.94);}
 .ctx-item.danger:hover{background:#e5484d;}
 .ctx-item.disabled{opacity:.4;pointer-events:none;}
 
+/* ---------- 应用启动引导页 ---------- */
+.launch{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:36px;
+  background:radial-gradient(1100px 560px at 28% -8%, rgba(0,122,255,.15), transparent 62%),
+             radial-gradient(900px 520px at 92% 108%, rgba(175,82,222,.13), transparent 58%), var(--bg);
+  opacity:1;transition:opacity .4s ease, visibility .4s;}
+.launch.hide{opacity:0;visibility:hidden;pointer-events:none;}
+.launch-win{width:880px;max-width:94vw;height:584px;max-height:88vh;display:flex;flex-direction:column;
+  border-radius:12px;overflow:hidden;background:var(--bg);border:1px solid var(--border);
+  box-shadow:0 30px 80px rgba(0,0,0,.35),0 4px 16px rgba(0,0,0,.16);
+  animation:launchIn .5s cubic-bezier(.2,.8,.3,1);}
+@keyframes launchIn{from{opacity:0;transform:translateY(18px) scale(.97);}to{opacity:1;transform:none;}}
+.launch-bar{flex:none;display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);background:var(--panel);}
+.launch-tl{display:flex;gap:8px;}
+.launch-tl span{width:12px;height:12px;border-radius:50%;display:block;cursor:pointer;}
+.launch-bar-title{font-size:12px;font-weight:600;color:var(--text-muted);flex:1;text-align:center;margin-right:52px;}
+.launch-body{flex:1;display:flex;min-height:0;}
+.launch-side{width:238px;flex:none;border-right:1px solid var(--border);background:var(--panel);padding:18px 14px 14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;}
+.launch-brand{display:flex;align-items:center;gap:11px;padding-bottom:6px;}
+.launch-logo{width:44px;height:44px;border-radius:11px;flex:none;background:linear-gradient(135deg,#0a84ff,#5e5ce6);display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(10,132,255,.35);}
+.launch-logo svg{width:24px;height:24px;}
+.launch-brand h2{font-size:15px;margin:0;line-height:1.2;}
+.launch-brand .ver{font-size:10.5px;color:var(--text-faint);}
+.launch-sec{font-size:11px;font-weight:700;color:var(--text-faint);letter-spacing:.4px;margin:4px 2px 0;}
+.recent-item{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;border:1px solid transparent;cursor:pointer;transition:.15s;}
+.recent-item:hover{background:var(--accent-soft);border-color:var(--border);}
+.recent-item.active{background:var(--accent-soft);border-color:var(--accent);}
+.recent-ico{width:34px;height:34px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;font-size:17px;color:#fff;}
+.recent-info{min-width:0;flex:1;}
+.recent-info b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.recent-info span{font-size:10.5px;color:var(--text-faint);}
+.launch-foot{margin-top:auto;font-size:10.5px;color:var(--text-faint);line-height:1.6;padding:0 2px;}
+.launch-main{flex:1;min-width:0;padding:24px 30px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;}
+.launch-hi{font-size:21px;font-weight:800;}
+.launch-hi small{display:block;font-size:12.5px;font-weight:400;color:var(--text-muted);margin-top:4px;}
+.launch-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.lg-card{border:1px solid var(--border);border-radius:12px;background:var(--panel);padding:14px 16px;cursor:pointer;transition:.15s;display:flex;flex-direction:column;gap:5px;}
+.lg-card:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.08);}
+.lg-card .ico{font-size:20px;line-height:1;}
+.lg-card b{font-size:13.5px;}
+.lg-card span{font-size:11.5px;color:var(--text-muted);line-height:1.5;}
+.lg-card.primary{background:linear-gradient(135deg,rgba(0,122,255,.10),rgba(94,92,230,.08));border-color:rgba(0,122,255,.4);}
+.launch-new{border:1px solid var(--border);border-radius:12px;background:var(--panel);padding:14px 16px;display:flex;flex-direction:column;gap:10px;}
+.launch-new .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.launch-new input{flex:1;min-width:200px;height:34px;border:1px solid var(--border-strong);border-radius:8px;background:var(--bg);color:var(--text);padding:0 10px;font-size:13px;font-family:var(--font-ui);outline:none;transition:.15s;}
+.launch-new input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);}
+.tpl-chip{padding:5px 13px;border-radius:14px;border:1px solid var(--border-strong);background:var(--bg);font-size:11.5px;cursor:pointer;transition:.12s;color:var(--text);}
+.tpl-chip:hover{border-color:var(--accent);}
+.tpl-chip.on{background:var(--accent);border-color:var(--accent);color:#fff;}
+.launch-tour{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+.tour-chip{border:1px solid var(--border);border-radius:10px;background:var(--panel);padding:11px 8px 9px;text-align:center;cursor:pointer;transition:.15s;}
+.tour-chip:hover{border-color:var(--accent);background:var(--accent-soft);transform:translateY(-2px);}
+.tour-chip .t-ico{font-size:17px;}
+.tour-chip b{display:block;font-size:11px;margin-top:4px;font-weight:600;}
+.launch-go{height:36px;padding:0 22px;border:none;border-radius:9px;background:var(--accent);color:#fff;font-size:13.5px;font-weight:600;cursor:pointer;font-family:var(--font-ui);box-shadow:0 4px 14px rgba(0,122,255,.35);transition:.15s;}
+.launch-go:hover{filter:brightness(1.08);transform:translateY(-1px);}
+
 /* 滚动条（macOS 悬浮式） */
 ::-webkit-scrollbar{width:8px;height:8px;}
 ::-webkit-scrollbar-track{background:transparent;}
@@ -990,6 +1046,68 @@ body[data-theme="dark"] .ctx-menu{background:rgba(44,44,46,.94);}
 </style>
 </head>
 <body>
+
+<!-- 应用启动引导页 -->
+<div class="launch" id="launchScreen">
+  <div class="launch-win">
+    <div class="launch-bar">
+      <div class="launch-tl">
+        <span style="background:#ff5f57" onclick="launchEnter()" title="进入创作台"></span>
+        <span style="background:#febc2e" onclick="toast('原型演示：最小化窗口')" title="最小化"></span>
+        <span style="background:#28c840" onclick="toast('原型演示：全屏窗口')" title="全屏"></span>
+      </div>
+      <span class="launch-bar-title">墨匠 · 启动台</span>
+    </div>
+    <div class="launch-body">
+      <aside class="launch-side">
+        <div class="launch-brand">
+          <span class="launch-logo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>
+          </span>
+          <div><h2>墨匠</h2><span class="ver">小说创作台 · v1.0 原型</span></div>
+        </div>
+        <div class="launch-sec">最近项目</div>
+        <div id="launchRecents"></div>
+        <div class="launch-foot">原型演示 · 数据保存在内存中<br>刷新页面即可重新体验启动流程</div>
+      </aside>
+      <main class="launch-main">
+        <div class="launch-hi">欢迎回来，创作者<small>选择一个项目继续，或开始一个全新的故事。</small></div>
+        <div class="launch-grid">
+          <div class="lg-card primary" onclick="launchEnter()" title="进入内置示例项目">
+            <span class="ico">📖</span><b>继续创作《星海拾遗》</b><span>2 卷 8 章 · 上次编辑刚刚 · 科幻悬疑双线</span>
+          </div>
+          <div class="lg-card" onclick="toast('原型演示：打开本地 .mojiang 项目文件')">
+            <span class="ico">📂</span><b>打开本地项目…</b><span>浏览文件夹中的墨匠项目文件</span>
+          </div>
+        </div>
+        <div class="launch-new">
+          <div class="row"><b style="font-size:13px">新建作品</b></div>
+          <div class="row">
+            <input id="launchName" placeholder="作品名称（如：雾都档案馆）" maxlength="24" onkeydown="if(event.key==='Enter')launchCreate()">
+            <button class="launch-go" onclick="launchCreate()">创建并开始</button>
+          </div>
+          <div class="row">
+            <span class="tpl-chip on" data-tpl="blank" onclick="launchTpl(this)">空白</span>
+            <span class="tpl-chip" data-tpl="scifi" onclick="launchTpl(this)">科幻</span>
+            <span class="tpl-chip" data-tpl="mystery" onclick="launchTpl(this)">悬疑</span>
+            <span class="tpl-chip" data-tpl="urban" onclick="launchTpl(this)">都市</span>
+            <span class="tpl-chip" data-tpl="xianxia" onclick="launchTpl(this)">仙侠</span>
+          </div>
+        </div>
+        <div>
+          <div class="launch-sec" style="margin-bottom:8px">快速导览 · 点击直接体验</div>
+          <div class="launch-tour">
+            <div class="tour-chip" onclick="launchEnter('editor')"><span class="t-ico">🎬</span><b>轨道设计</b></div>
+            <div class="tour-chip" onclick="launchEnter('relations')"><span class="t-ico">🕸️</span><b>人物关系图谱</b></div>
+            <div class="tour-chip" onclick="launchEnter('pool')"><span class="t-ico">🏞️</span><b>资源池设计</b></div>
+            <div class="tour-chip" onclick="launchEnter('timeline')"><span class="t-ico">📅</span><b>事件时间线</b></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+</div>
+
 <div class="window" id="window">
 
   <!-- 标题栏 -->
@@ -1450,6 +1568,74 @@ function allChapters(){ return book.volumes.flatMap(v=>v.chapters); }
 function findChapter(id){ return allChapters().find(c=>c.id===id); }
 function findVolume(id){ return book.volumes.find(v=>v.chapters.some(c=>c.id===id)); }
 function toast(msg){ const t=$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),1800); }
+
+/* ---------------- 应用启动引导页 ---------------- */
+const RECENT_BOOKS = [
+  { title:"星海拾遗", emoji:"📖", color:"#0a84ff", meta:"2 卷 8 章 · 刚刚编辑", live:true },
+  { title:"雾都档案馆", emoji:"🕯️", color:"#5e5ce6", meta:"1 卷 3 章 · 3 天前" },
+  { title:"山海食肆", emoji:"🍜", color:"#ff9f0a", meta:"样章练习 · 上周" },
+];
+let launchTplKey = "blank";
+const LAUNCH_TPLS = {
+  blank:  { vol:"第一卷",        ch:"第一章 未命名",   tag:"",       content:"<p></p>" },
+  scifi:  { vol:"第一卷 启航",   ch:"第一章 信号",     tag:"科幻",   content:"<p>深空监听站第 4471 次例行扫描时，耳机里出现了一段不属于任何已知文明的脉冲。值班的年轻观察员盯着波形图，忽然觉得那节奏像极了心跳。</p>" },
+  mystery:{ vol:"第一卷 迷雾",   ch:"第一章 深夜来电", tag:"悬疑",   content:"<p>凌晨两点四十七分，手机响了。来电显示是一串空号——而接通的那头，传来她失踪前说过的最后一句话。</p>" },
+  urban:  { vol:"第一卷 城市",   ch:"第一章 早晨九点", tag:"都市",   content:"<p>早高峰的地铁把每个人装进相同的姿势里，只有陈屿的书包夹层里，装着一封写给十年后自己的信。</p>" },
+  xianxia:{ vol:"第一卷 入门",   ch:"第一章 下山",     tag:"仙侠",   content:"<p>师父说，山下的世界比剑更险。十六岁的沈云舟背起行囊走出山门，把这句话当作了下山后的第一道心法。</p>" },
+};
+function renderLaunchRecents(){
+  const box = $("launchRecents"); if(!box) return;
+  box.innerHTML = RECENT_BOOKS.map((b,i)=>`
+    <div class="recent-item ${b.live?"active":""}" onclick="launchOpenRecent(${i})" title="${b.live?"点击继续创作":"原型演示项目"}">
+      <span class="recent-ico" style="background:linear-gradient(135deg,${b.color},${shadeColor(b.color,28)})">${b.emoji}</span>
+      <span class="recent-info"><b>${esc(b.title)}</b><span>${esc(b.meta)}</span></span>
+    </div>`).join("");
+}
+function launchOpenRecent(i){
+  const b = RECENT_BOOKS[i];
+  if(b.live){ launchEnter(); toast(`已打开《${b.title}》`); }
+  else toast(`原型演示：仅内置《星海拾遗》项目`);
+}
+function launchTpl(el){
+  document.querySelectorAll("#launchScreen .tpl-chip").forEach(c=>c.classList.remove("on"));
+  el.classList.add("on");
+  launchTplKey = el.dataset.tpl;
+}
+function launchEnter(tab){
+  const L = $("launchScreen");
+  if(L && !L.classList.contains("hide")){
+    L.classList.add("hide");
+    setTimeout(()=>{ L.style.display = "none"; }, 420);
+  }
+  if(tab) switchTab(tab);
+}
+function launchCreate(){
+  const name = ($("launchName") && $("launchName").value.trim()) || "未命名作品";
+  const t = LAUNCH_TPLS[launchTplKey] || LAUNCH_TPLS.blank;
+  // 重置作品数据为全新项目（人物 / 事件 / 场景池保留供演示）
+  book.title = name;
+  book.volumes = [{ id:"v1", title:t.vol, chapters:[
+    { id:"c1", title:t.ch, status:"草稿", pov:"", tags:t.tag, summary:"", content:t.content }
+  ]}];
+  Object.keys(trackData).forEach(k=>delete trackData[k]);
+  ttsStop(true);
+  if(typeof trackStop==="function") trackStop(true);
+  // 清空编辑器 DOM，避免 selectChapter 回存旧章节内容到新章节
+  $("editor").innerHTML = "";
+  $("chapterTitle").value = "";
+  currentId = "";
+  selectChapter("c1");
+  updateBookTitle();
+  launchEnter();
+  toast(`已创建《${name}》 · ${t.vol} / ${t.ch}`);
+}
+function updateBookTitle(){
+  const el = document.querySelector(".book-title");
+  if(!el) return;
+  const ch = findChapter(currentId);
+  const vol = ch ? book.volumes.find(v=>v.chapters.includes(ch)) : null;
+  el.textContent = `《${book.title}》(${vol ? vol.title : "未分卷"} / ${ch ? ch.title : ""})`;
+}
 
 /* ---------------- 右键上下文菜单 ---------------- */
 // 统一菜单引擎：ctxOpen(e, 标题, [ {ico,label,key,danger,disabled,act} | "sep" ] )
@@ -3846,6 +4032,8 @@ renderChars();
 renderTimeline();
 fillRelFilter();
 updateTrackBgmUi();
+updateBookTitle();
+renderLaunchRecents();
 </script>
 </body>
 </html>

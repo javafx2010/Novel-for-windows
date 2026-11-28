@@ -70,6 +70,18 @@
                 Orientation="Horizontal"
                 Spacing="5"
                 VerticalAlignment="Bottom">
+                <ToggleButton
+                    x:Name="PanModeBtn"
+                    Checked="OnPanModeChanged"
+                    Unchecked="OnPanModeChanged"
+                    Content="✋ 抓手"
+                    MinHeight="28"
+                    MinWidth="0"
+                    Padding="9,4"
+                    FontSize="11.5"
+                    CornerRadius="8"
+                    FontFamily="{StaticResource WenshuUiFont}"
+                    ToolTipService.ToolTip="切换操作模式：开启后，在下方轨道空白处按住鼠标可左右拖动时间轴" />
                 <Button
                     x:Name="PlayBtn"
                     Click="OnPlayTrackTts"
@@ -77,7 +89,6 @@
                     Foreground="{ThemeResource WenshuAccentBrush}"
                     Style="{StaticResource TrackToolBtn}" />
                 <Button Click="OnStopTts" Content="■" Style="{StaticResource TrackToolBtn}" />
-                <Button Click="OnAddLane" Content="＋ 新建轨道" Style="{StaticResource TrackToolBtn}" />
             </StackPanel>
         </Grid>
 
@@ -95,7 +106,7 @@
                 HorizontalScrollMode="Enabled"
                 VerticalScrollBarVisibility="Auto"
                 VerticalScrollMode="Enabled">
-                <Grid x:Name="TrackGrid" HorizontalAlignment="Left" />
+                <Grid x:Name="TrackGrid" HorizontalAlignment="Left" Tapped="OnTrackGridTapped" />
             </ScrollViewer>
         </Border>
     </Grid>

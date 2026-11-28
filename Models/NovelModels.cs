@@ -384,7 +384,7 @@ namespace Novel.Models
         /// <summary>关联人物 Id；旁白轨与空白待绑定轨道为 Guid.Empty。</summary>
         public Guid CharId { get; set; }
 
-        /// <summary>是否为空白待绑定轨道（「新建轨道」创建，拖入人物后绑定）。</summary>
+        /// <summary>是否为空白待绑定轨道（拖入人物后绑定）。</summary>
         public bool Unbound { get; set; }
 
         /// <summary>轨道名（旁白轨固定「旁白」）。</summary>
@@ -407,6 +407,14 @@ namespace Novel.Models
         public double Start { get; set; }
 
         public double Dur { get; set; } = 4;
+
+        /// <summary>
+        /// 用户从事件框触点手动牵出的线索：目标对话片段的 Id 列表。
+        /// null = 尚未手动连接（旧存档 / 新建标注），此时按事件关联角色自动推导线索；
+        /// 非 null（含空列表）= 交由用户决定，空列表表示不连接任何对话。
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public List<Guid>? LinkedClipIds { get; set; }
     }
 
     /// <summary>章节轨道设计数据（音频工作站式布局）。</summary>

@@ -20,8 +20,8 @@
 
         <TitleBar
             x:Name="AppTitleBar"
-            Title="墨匠"
-            Subtitle="小说创作台 · 结构化写作工作台">
+            Title="墨匠 · 小说创作台"
+            Subtitle="《未命名小说》">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="Assets/AppIcon.ico" />
             </TitleBar.IconSource>

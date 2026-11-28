@@ -72,6 +72,7 @@ namespace Novel
             chapter.Title = title;
             ViewModel.RebuildTree();
             ViewModel.RefreshCounts();
+            ViewModel.NotifyBreadcrumbChanged();
             ViewModel.SaveStatus = "未保存";
         }
 
@@ -95,6 +96,9 @@ namespace Novel
             // 轨道页被缓存，切换章节时需要主动重建画布
             if (e.PropertyName == nameof(MainViewModel.CurrentChapter))
                 (ViewFrame.Content as Views.TrackPage)?.RefreshChapter();
+            if (e.PropertyName == nameof(MainViewModel.ActiveLaneCharId)
+                || e.PropertyName == nameof(MainViewModel.ActiveLaneName))
+                ApplyCharPoolFilter();
         }
 
         private void NavigateToView(string key)
@@ -197,12 +201,189 @@ namespace Novel
             return false;
         }
 
-        private void OnNewChapter(object sender, RoutedEventArgs e) => ViewModel.NewChapterCommand.Execute(null);
+        // ———— 章节树空白行：双击行内编辑，输入标题后自动新建章节 ————
+
+        /// <summary>提交期间的防重入：RebuildTree 会销毁输入框并触发 LostFocus。</summary>
+        private bool _chapterCommitting;
+
+        private void OnChapterPlaceholderDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+        {
+            if (_chapterCommitting) return;
+            if (sender is not Border row || row.Child is not Grid grid
+                || grid.Children.Count < 2
+                || grid.Children[0] is not TextBlock hint
+                || grid.Children[1] is not TextBox box) return;
+            e.Handled = true;
+            if (box.Visibility == Visibility.Visible) return; // 已在编辑，不打断输入
+            // 把目标卷缓存在输入框上：RebuildTree 摘除元素后 TreeHelper 取不到父级
+            box.Tag = row.Tag ?? (row.DataContext as VolumeNode)?.Source;
+            hint.Visibility = Visibility.Collapsed;
+            box.Visibility = Visibility.Visible;
+            box.Focus(FocusState.Programmatic);
+        }
+
+        /// <summary>鼠标悬停时显现提示文字，平时保持空白行外观。</summary>
+        private void OnChapterPlaceholderPointerEntered(object sender, PointerRoutedEventArgs e)
+        {
+            if (sender is Border row && row.Child is Grid grid
+                && grid.Children.Count > 1
+                && grid.Children[0] is TextBlock hint
+                && grid.Children[1] is TextBox box
+                && box.Visibility != Visibility.Visible)
+                hint.Visibility = Visibility.Visible;
+        }
+
+        private void OnChapterPlaceholderPointerExited(object sender, PointerRoutedEventArgs e)
+        {
+            if (sender is Border row && row.Child is Grid grid
+                && grid.Children.Count > 1
+                && grid.Children[0] is TextBlock hint
+                && grid.Children[1] is TextBox box
+                && box.Visibility != Visibility.Visible)
+                hint.Visibility = Visibility.Collapsed;
+        }
+
+        private void OnChapterPlaceholderKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (sender is not TextBox box) return;
+            if (e.Key == Windows.System.VirtualKey.Enter)
+            {
+                e.Handled = true;
+                CommitChapterPlaceholder(box);
+            }
+            else if (e.Key == Windows.System.VirtualKey.Escape)
+            {
+                e.Handled = true;
+                ResetChapterPlaceholder(box);
+            }
+        }
+
+        private void OnChapterPlaceholderLostFocus(object sender, RoutedEventArgs e)
+        {
+            if (sender is TextBox box) CommitChapterPlaceholder(box);
+        }
+
+        private void CommitChapterPlaceholder(TextBox box)
+        {
+            if (_chapterCommitting || box.Visibility != Visibility.Visible) return;
+            var title = box.Text.Trim();
+            if (title.Length == 0)
+            {
+                ResetChapterPlaceholder(box);
+                return;
+            }
+
+            _chapterCommitting = true;
+            box.Text = ""; // 先清空，避免树重建时 LostFocus 二次提交
+            try
+            {
+                ViewModel.AddChapterToVolume(box.Tag as Volume, title);
+            }
+            finally
+            {
+                // 树重建后元素可能已被摘除，这里仅作兜底复位
+                ResetChapterPlaceholder(box);
+                _chapterCommitting = false;
+            }
+        }
+
+        private static void ResetChapterPlaceholder(TextBox box)
+        {
+            box.Text = "";
+            box.Visibility = Visibility.Collapsed;
+            if (VisualTreeHelper.GetParent(box) is Grid grid
+                && grid.Children.Count > 0
+                && grid.Children[0] is TextBlock hint)
+                hint.Visibility = Visibility.Collapsed;
+        }
 
         private void OnDeleteNote(object sender, RoutedEventArgs e)
         {
             if ((sender as FrameworkElement)?.DataContext is Note note)
                 ViewModel.DeleteNoteCommand.Execute(note);
+        }
+
+        // ———— 人物池：按当前锁定轨道过滤 ————
+
+        private readonly List<Border> _charChips = new();
+        private readonly List<Border> _charCards = new();
+
+        private void OnCharChipLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is Border b && !_charChips.Contains(b)) _charChips.Add(b);
+            ApplyCharPoolFilter();
+        }
+
+        private void OnCharChipUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is Border b) _charChips.Remove(b);
+        }
+
+        private void OnCharCardLoaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is Border b && !_charCards.Contains(b)) _charCards.Add(b);
+            ApplyCharPoolFilter();
+        }
+
+        private void OnCharCardUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is Border b) _charCards.Remove(b);
+        }
+
+        /// <summary>
+        /// 点击已有角色的轨道后，人物池只保留该人物可选：匹配 chip 高亮，其余置灰且禁止拖入；
+        /// 未锁定（点击空白 / 再次点击该轨道 / 切换章节）时全部恢复。
+        /// </summary>
+        private void ApplyCharPoolFilter()
+        {
+            // 模板项 Loaded 可能早于页级命名元素完成初始化
+            if (NarrationChip is null || MoreCharsBtn is null
+                || CharPoolTitle is null || CharPoolHint is null) return;
+            var locked = ViewModel.ActiveLaneCharId;
+            var label = ActiveLaneLabel(locked);
+
+            foreach (var chip in _charChips)
+            {
+                var enabled = locked is null || ChipId(chip) == locked.Value;
+                var highlight = locked is not null && enabled;
+                chip.CanDrag = enabled;
+                chip.IsHitTestVisible = enabled;
+                chip.Opacity = enabled ? 1 : 0.32;
+                chip.BorderThickness = new Thickness(highlight ? 2 : 1);
+            }
+
+            var narrationEnabled = locked is null || locked == Guid.Empty;
+            NarrationChip.CanDrag = narrationEnabled;
+            NarrationChip.IsHitTestVisible = narrationEnabled;
+            NarrationChip.Opacity = narrationEnabled ? 1 : 0.32;
+            NarrationChip.BorderThickness = new Thickness(
+                locked == Guid.Empty ? 2 : 1);
+
+            // 本章出场人物卡也可拖入轨道：锁定后只保留资料查看，不再允许拖入
+            foreach (var card in _charCards)
+            {
+                var enabled = locked is null || ChipId(card) == locked.Value;
+                card.CanDrag = enabled;
+                card.Opacity = enabled ? 1 : 0.55;
+            }
+
+            MoreCharsBtn.IsEnabled = locked is null;
+            CharPoolTitle.Text = locked is null
+                ? "人物池（拖入轨道）"
+                : $"人物池 · 仅「{label}」可选";
+            CharPoolHint.Text = locked is null
+                ? "按住人物拖到中央轨道区域即可生成对话片段"
+                : $"「{label}」轨道已锁定 · 一条轨道只放同一人物，点击标尺 / 场景带 / 事件轨道可解除";
+        }
+
+        private static Guid ChipId(Border chip) => chip.Tag is Guid g ? g : Guid.Empty;
+
+        private string ActiveLaneLabel(Guid? id)
+        {
+            if (id is null) return "";
+            if (id == Guid.Empty) return "旁白";
+            return ViewModel.Characters.FirstOrDefault(c => c.Id == id)?.Name
+                ?? ViewModel.ActiveLaneName;
         }
 
         // ———— 人物池拖拽源 / 场景 BGM ————
@@ -214,12 +395,34 @@ namespace Novel
             var id = fe?.Tag?.ToString()
                 ?? (fe?.DataContext as Character)?.Id.ToString();
             if (id is null) return;
+            // 源头兜底：即使视觉过滤被绕过，锁定轨道时也不允许拖出其他人物
+            if (!CanDragCharacter(id))
+            {
+                e.Cancel = true;
+                return;
+            }
             SetCharacterDragData(e, id);
         }
 
         /// <summary>「旁白」拖拽源：Guid.Empty 表示旁白轨。</summary>
         private void OnNarrationDragStarting(object sender, DragStartingEventArgs e)
-            => SetCharacterDragData(e, Guid.Empty.ToString());
+        {
+            if (!CanDragCharacter(Guid.Empty.ToString()))
+            {
+                e.Cancel = true;
+                return;
+            }
+            SetCharacterDragData(e, Guid.Empty.ToString());
+        }
+
+        private bool CanDragCharacter(string idText)
+        {
+            var locked = ViewModel.ActiveLaneCharId;
+            if (locked is null) return true;
+            if (Guid.TryParse(idText, out var id) && id == locked.Value) return true;
+            ViewModel.TtsStatus = $"「{ActiveLaneLabel(locked)}」轨道已锁定 · 只能拖入该人物，点击标尺 / 场景带 / 事件轨道可解除";
+            return false;
+        }
 
         private static void SetCharacterDragData(DragStartingEventArgs e, string id)
         {
@@ -230,7 +433,14 @@ namespace Novel
 
         /// <summary>「··· 更多」：打开人物选择器（轨道页承载，按播放头位置加入）。</summary>
         private void OnMoreCharacters(object sender, RoutedEventArgs e)
-            => (ViewFrame.Content as Views.TrackPage)?.OpenCharPicker();
+        {
+            if (ViewModel.ActiveLaneCharId is Guid locked)
+            {
+                ViewModel.TtsStatus = $"「{ActiveLaneLabel(locked)}」轨道已锁定 · 点击标尺 / 场景带 / 事件轨道可解除";
+                return;
+            }
+            (ViewFrame.Content as Views.TrackPage)?.OpenCharPicker();
+        }
 
         private void OnSceneBgmClick(object sender, RoutedEventArgs e)
         {

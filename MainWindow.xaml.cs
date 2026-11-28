@@ -2,6 +2,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Novel.Services;
+using Novel.ViewModels;
 using Windows.Graphics;
 
 namespace Novel
@@ -35,7 +36,34 @@ namespace Novel
 
             // 窗口完全就绪后再恢复几何（避免初始化早期 DPI / 位置被系统调整）
             Activated += OnFirstActivated;
+
             RootFrame.Navigate(typeof(MainPage));
+
+            // 标题栏显示小说书名：打开其他项目或切换章节时同步刷新
+            var vm = App.MainViewModel;
+            vm.PropertyChanged += OnViewModelPropertyChanged;
+            Closed += (_, _) => vm.PropertyChanged -= OnViewModelPropertyChanged;
+            UpdateBookTitle();
+        }
+
+        private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            // BookTitle：打开其他项目；BreadcrumbText：切换 / 重命名章节与卷
+            if (e.PropertyName is nameof(MainViewModel.BookTitle) or nameof(MainViewModel.BreadcrumbText))
+                UpdateBookTitle();
+        }
+
+        /// <summary>标题栏副标题：《书名》(所在卷 / 当前章)，与原型头部一致。</summary>
+        private void UpdateBookTitle()
+        {
+            var vm = App.MainViewModel;
+            var title = string.IsNullOrWhiteSpace(vm.BookTitle) ? "未命名小说" : vm.BookTitle.Trim();
+            var subtitle = $"《{title}》";
+            if (vm.CurrentChapter is not null && !string.IsNullOrWhiteSpace(vm.BreadcrumbText))
+                subtitle += $"({vm.BreadcrumbText})";
+
+            AppTitleBar.Subtitle = subtitle;
+            Title = $"墨匠 · 小说创作台 — {subtitle}";
         }
 
         private void OnFirstActivated(object sender, WindowActivatedEventArgs args)
