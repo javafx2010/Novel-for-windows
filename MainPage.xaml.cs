@@ -15,18 +15,15 @@ namespace Novel
         public MainViewModel ViewModel => App.MainViewModel;
 
         private bool _darkTheme;
-        private bool _focusMode;
 
         public MainPage()
         {
             InitializeComponent();
 
-            // 从偏好库恢复界面状态（夜间模式 / 专注模式 / 上次视图）
+            // 从偏好库恢复界面状态（夜间模式 / 上次视图）
             var prefs = PreferencesService.Current;
             _darkTheme = prefs.IsDarkTheme;
             if (_darkTheme) RootGrid.RequestedTheme = ElementTheme.Dark;
-            _focusMode = prefs.FocusMode;
-            if (_focusMode) ApplyFocusMode();
 
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
             ViewFrame.Navigate(typeof(Views.TrackPage));
@@ -482,22 +479,7 @@ namespace Novel
         private void OnExport(object sender, RoutedEventArgs e) =>
             ViewModel.ExportCommand.Execute(null);
 
-        // ———— 专注 / 夜间 ————
-
-        private void OnToggleFocus(object sender, RoutedEventArgs e)
-        {
-            _focusMode = !_focusMode;
-            ApplyFocusMode();
-            PreferencesService.Current.FocusMode = _focusMode;
-            PreferencesService.Save();
-        }
-
-        private void ApplyFocusMode()
-        {
-            LeftPanel.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
-            RightPanel.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
-            MenuBarRow.Visibility = _focusMode ? Visibility.Collapsed : Visibility.Visible;
-        }
+        // ———— 夜间模式 ————
 
         private void OnToggleTheme(object sender, RoutedEventArgs e)
         {

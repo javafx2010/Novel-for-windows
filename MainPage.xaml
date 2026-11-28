@@ -141,7 +141,6 @@
                 <Button Content="查看" Style="{StaticResource WenshuMenuBarItem}">
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                            <MenuFlyoutItem Click="OnToggleFocus" Text="专注模式" />
                             <MenuFlyoutItem Click="OnToggleTheme" Text="夜间模式" />
                         </MenuFlyout>
                     </Button.Flyout>
@@ -180,13 +179,6 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
-                <Button
-                    x:Name="FocusBtn"
-                    Click="OnToggleFocus"
-                    Style="{StaticResource WenshuToolbarQuiet}"
-                    ToolTipService.ToolTip="专注模式">
-                    <FontIcon FontSize="14" Glyph="&#xE740;" />
-                </Button>
                 <Button
                     x:Name="ThemeBtn"
                     Click="OnToggleTheme"

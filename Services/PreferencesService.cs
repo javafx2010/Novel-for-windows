@@ -16,7 +16,6 @@ namespace Novel.Services
 
         // 界面偏好
         public bool IsDarkTheme { get; set; }
-        public bool FocusMode { get; set; }
 
         // 工作现场
         public string LastProjectPath { get; set; } = "";
