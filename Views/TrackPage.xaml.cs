@@ -1108,8 +1108,9 @@ namespace Novel.Views
         }
 
         /// <summary>
-        /// 在插入点切进一段空白时间：起点在切点之后的场景 / 片段 / 事件整体后移 30 秒，
-        /// 跨越切点的拉长补齐右侧被推开的部分，时间轴总长随之延长并随章节数据保存。
+        /// 在插入点切进一段空白时间：起点在切点之后的场景 / 片段 / 事件整体后移 30 秒；
+        /// 跨过切点的场景 / 事件标注随空白一起延长，但对话 / 旁白片段时长固定、不拉长；
+        /// 时间轴总长随之延长并随章节数据保存。
         /// </summary>
         private void InsertTimeGapAt(double at)
         {
@@ -1121,10 +1122,12 @@ namespace Novel.Views
             {
                 foreach (var clip in lane.Clips)
                 {
+                    // 对话 / 旁白是内容片段，时长固定：只把起点在切点之后的整段后移，
+                    // 跨过切点的片段保持原时长原位，不因插入空白而被拉长
                     if (clip.Start >= cut) clip.Start += InsertGapSeconds;
-                    else if (clip.Start + clip.Dur > cut) clip.Dur += InsertGapSeconds;
                 }
             }
+            // 场景 / 事件标注是时间占位，跨过切点的可随插入的空白一起延长
             foreach (var mark in track.Scenes.Concat(track.Events))
             {
                 if (mark.Start >= cut) mark.Start += InsertGapSeconds;
