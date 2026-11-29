@@ -35,6 +35,13 @@ namespace Novel
             UiShell.RelationOpener = ShowRelationWindow;
         }
 
+        /// <summary>去往启动台时退订单例 ViewModel 的事件，避免旧实例残留刷新与引用泄漏。</summary>
+        protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+        {
+            base.OnNavigatedFrom(e);
+            ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        }
+
         // ———— 窗口级浮层 / 上下文动作 ————
 
         public void ShowDesignDrawer(object item) => Drawer.Show(item);
@@ -459,6 +466,37 @@ namespace Novel
 
         private void OnSave(object sender, RoutedEventArgs e) => ViewModel.SaveProjectCommand.Execute(null);
         private void OnOpen(object sender, RoutedEventArgs e) => ViewModel.OpenProjectCommand.Execute(null);
+        private void OnSaveAs(object sender, RoutedEventArgs e) => ViewModel.SaveProjectAsCommand.Execute(null);
+
+        private async void OnNewProject(object sender, RoutedEventArgs e)
+        {
+            var input = new TextBox
+            {
+                PlaceholderText = "作品名称（如：雾都档案馆）",
+                MaxLength = 24,
+            };
+            var dialog = new ContentDialog
+            {
+                Title = "新建工程",
+                PrimaryButtonText = "创建并开始",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = input,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                await ViewModel.NewProjectAsync(input.Text);
+        }
+
+        /// <summary>回到启动台（最近项目 / 样例工程 / 新建），不保留返回栈。</summary>
+        private void OnLaunchpad(object sender, RoutedEventArgs e)
+        {
+            Frame.Navigate(typeof(Views.LaunchPage));
+            Frame.BackStack.Clear();
+        }
+
+        private async void OnFormatSpec(object sender, RoutedEventArgs e) =>
+            await App.ShowFormatSpecDialogAsync();
 
         private async void OnAbout(object sender, RoutedEventArgs e)
         {

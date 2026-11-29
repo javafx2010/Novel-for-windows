@@ -431,9 +431,15 @@ namespace Novel.Models
         public List<TrackMark> Scenes { get; set; } = new();
     }
 
-    /// <summary>整部小说的项目数据（序列化为 JSON 保存）。</summary>
+    /// <summary>整部小说的项目数据（序列化为墨匠工程文件保存）。</summary>
     public class NovelProject
     {
+        /// <summary>工程文件格式标识；其他应用按规范生成工程文件时固定写 mojiang-project。</summary>
+        public string Format { get; set; } = "mojiang-project";
+
+        /// <summary>工程文件格式版本；结构变更时递增，读取端按版本做向后兼容。</summary>
+        public int FormatVersion { get; set; } = 1;
+
         public string Title { get; set; } = "未命名小说";
         public string Author { get; set; } = "";
         public string Synopsis { get; set; } = "";

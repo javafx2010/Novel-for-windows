@@ -6,9 +6,16 @@ using Windows.Storage.Pickers;
 
 namespace Novel.Services
 {
-    /// <summary>小说项目的打开与保存（JSON 文件，通过文件选取器）。</summary>
+    /// <summary>
+    /// 小说工程文件的打开与保存（UTF-8 JSON，通过文件选取器）。
+    /// 格式规范见 docs/工程文件格式规范.md：扩展名 .mojiang，
+    /// 顶层对象为 NovelProject（含 format / formatVersion 标识）。
+    /// </summary>
     public static class ProjectService
     {
+        /// <summary>墨匠工程文件扩展名；旧版 .json 工程文件仍可打开。</summary>
+        public const string FileExtension = ".mojiang";
+
         private static readonly JsonSerializerOptions Options = new()
         {
             WriteIndented = true,
@@ -23,6 +30,7 @@ namespace Novel.Services
         {
             var picker = new FileOpenPicker();
             WinRT.Interop.InitializeWithWindow.Initialize(picker, App.WindowHandle);
+            picker.FileTypeFilter.Add(FileExtension);
             picker.FileTypeFilter.Add(".json");
             picker.SuggestedStartLocation = PickerLocationId.DocumentsLibrary;
 
@@ -47,7 +55,7 @@ namespace Novel.Services
                 ? "未命名小说"
                 : string.Join('_', suggestedName.Split(invalid, StringSplitOptions.RemoveEmptyEntries));
             picker.SuggestedFileName = safe;
-            picker.FileTypeChoices.Add("小说项目", new List<string> { ".json" });
+            picker.FileTypeChoices.Add("墨匠工程", new List<string> { FileExtension });
 
             var file = await picker.PickSaveFileAsync();
             if (file is null) return null;

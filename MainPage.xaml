@@ -111,14 +111,31 @@
                 <Button Content="文件" Style="{StaticResource WenshuMenuBarItem}">
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                            <MenuFlyoutItem Click="OnSave" Text="保存 (Ctrl+S)">
+                            <MenuFlyoutItem Click="OnNewProject" Text="新建工程">
                                 <MenuFlyoutItem.Icon>
-                                    <FontIcon Glyph="&#xE74E;" />
+                                    <FontIcon Glyph="&#xE710;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutItem Click="OnOpen" Text="打开项目文件">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE8E5;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Click="OnSave" Text="保存 (Ctrl+S)">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74E;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem Click="OnSaveAs" Text="另存为…">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE792;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem Click="OnLaunchpad" Text="返回启动台">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE80F;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
@@ -172,6 +189,7 @@
                 <Button Content="帮助" Style="{StaticResource WenshuMenuBarItem}">
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem Click="OnFormatSpec" Text="工程文件格式规范" />
                             <MenuFlyoutItem Click="OnAbout" Text="关于墨匠" />
                         </MenuFlyout>
                     </Button.Flyout>

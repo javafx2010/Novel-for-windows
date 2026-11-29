@@ -490,6 +490,7 @@ namespace Novel.ViewModels
         {
             Project = project;
             CurrentFilePath = filePath ?? "";
+            if (filePath is not null) RememberRecent(filePath);
 
             Volumes.Clear();
             foreach (var v in project.Volumes)
@@ -789,14 +790,116 @@ namespace Novel.ViewModels
         }
 
         [RelayCommand]
-        private async Task OpenProjectAsync()
+        private async Task OpenProjectAsync() => await OpenProjectInteractiveAsync();
+
+        /// <summary>弹出打开对话框装载工程；成功返回 true（启动台与菜单共用）。</summary>
+        public async Task<bool> OpenProjectInteractiveAsync()
         {
             var project = await ProjectService.OpenAsync();
-            if (project is not null)
+            if (project is null) return false;
+            LoadProject(project, ProjectService.LastOpenedPath);
+            PersistPrefs();
+            return true;
+        }
+
+        /// <summary>按路径直接打开工程（启动台「最近项目」用）；失败返回 false。</summary>
+        public bool OpenProjectFromPath(string path)
+        {
+            var project = ProjectService.TryLoadFromPath(path);
+            if (project is null) return false;
+            LoadProject(project, path);
+            PersistPrefs();
+            return true;
+        }
+
+        /// <summary>进入内置样例工程《星海拾遗》；未保存的修改先静默落盘，viewKey 可指定首屏视图。</summary>
+        public async Task LoadSampleProjectAsync(string? viewKey = null)
+        {
+            if (SaveStatus == "未保存") await SaveProjectAsync();
+            LoadProject(SampleData.Create(), null);
+            if (viewKey is not null) CurrentViewKey = viewKey;
+            PersistPrefs();
+        }
+
+        /// <summary>另存为新的工程文件并接管后续保存路径。</summary>
+        [RelayCommand]
+        private async Task SaveProjectAsAsync()
+        {
+            try
             {
-                LoadProject(project, ProjectService.LastOpenedPath);
+                var path = await ProjectService.SaveAsAsync(CollectProject(), Project.Title);
+                if (path is not null)
+                {
+                    CurrentFilePath = path;
+                    OnPropertyChanged(nameof(CurrentFilePath));
+                    SaveStatus = $"已保存 {DateTime.Now:HH:mm}";
+                }
                 PersistPrefs();
             }
+            catch (Exception ex)
+            {
+                SaveStatus = $"保存失败：{ex.Message}";
+            }
+        }
+
+        /// <summary>新建空白工程（当前工程未保存时先静默落盘），可带题材模板开场白。</summary>
+        public async Task NewProjectAsync(string title, string templateKey = "blank")
+        {
+            if (SaveStatus == "未保存") await SaveProjectAsync();
+
+            var project = new NovelProject
+            {
+                Title = string.IsNullOrWhiteSpace(title) ? "未命名小说" : title.Trim(),
+            };
+            var tpl = Templates.GetValueOrDefault(
+                templateKey, Templates["blank"]);
+            var volume = new Volume { Title = tpl.Volume };
+            volume.Chapters.Add(new Chapter { Title = tpl.Chapter, Rtf = ToRtfParagraph(tpl.Opening) });
+            project.Volumes.Add(volume);
+
+            LoadProject(project, null);
+            PersistPrefs();
+        }
+
+        /// <summary>新建作品模板（卷名 / 章名 / 开场白），与原型启动台一致。</summary>
+        private static readonly Dictionary<string, (string Volume, string Chapter, string Opening)> Templates = new()
+        {
+            ["blank"] = ("第一卷", "第一章 未命名", ""),
+            ["scifi"] = ("第一卷 启航", "第一章 信号",
+                "深空监听站第 4471 次例行扫描时，耳机里出现了一段不属于任何已知文明的脉冲。值班的年轻观察员盯着波形图，忽然觉得那节奏像极了心跳。"),
+            ["mystery"] = ("第一卷 迷雾", "第一章 深夜来电",
+                "凌晨两点四十七分，手机响了。来电显示是一串空号——而接通的那头，传来她失踪前说过的最后一句话。"),
+            ["urban"] = ("第一卷 城市", "第一章 早晨九点",
+                "早高峰的地铁把每个人装进相同的姿势里，只有陈屿的书包夹层里，装着一封写给十年后自己的信。"),
+            ["xianxia"] = ("第一卷 入门", "第一章 下山",
+                "师父说，山下的世界比剑更险。十六岁的沈云舟背起行囊走出山门，把这句话当作了下山后的第一道心法。"),
+        };
+
+        /// <summary>纯文本包装为 RichEditBox 可解析的最简 RTF 段落。</summary>
+        private static string ToRtfParagraph(string text)
+        {
+            var sb = new System.Text.StringBuilder(
+                "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Segoe UI;}}\\fs22 ");
+            foreach (var ch in text)
+            {
+                if (ch is '\\' or '{' or '}') sb.Append('\\').Append(ch);
+                else if (ch == '\n') sb.Append("\\par ");
+                else if (ch > 127) sb.Append("\\u").Append((int)ch).Append('?');
+                else sb.Append(ch);
+            }
+            sb.Append("\\par}");
+            return sb.ToString();
+        }
+
+        /// <summary>记录最近打开的工程路径（去重、最新在前、最多 8 条）。</summary>
+        private void RememberRecent(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            var prefs = PreferencesService.Current;
+            prefs.RecentProjects.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            prefs.RecentProjects.Insert(0, path);
+            if (prefs.RecentProjects.Count > 8) prefs.RecentProjects.RemoveRange(8, prefs.RecentProjects.Count - 8);
+            PreferencesService.Save();
         }
 
         [RelayCommand]

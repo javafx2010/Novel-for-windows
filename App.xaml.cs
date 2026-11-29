@@ -42,6 +42,38 @@ namespace Novel
         public static ViewModels.MainViewModel MainViewModel { get; } = new();
 
         /// <summary>
+        /// 弹出工程文件格式规范摘要对话框（启动台与帮助菜单共用）。
+        /// </summary>
+        public static async System.Threading.Tasks.Task ShowFormatSpecDialogAsync()
+        {
+            var lines = new string[]
+            {
+                "墨匠工程文件（.mojiang）",
+                "• 格式：UTF-8 编码的 JSON 文本，顶层对象即工程数据 NovelProject",
+                "• 标识：format = \"mojiang-project\"，formatVersion = 1",
+                "• 兼容：未知字段忽略，缺失字段取默认值；旧版 .json 工程可直接打开",
+                "• 结构：Volumes（卷 / 章）+ Characters / Relationships / WorldTerms /",
+                "   Notes / TimelineEvents / Scenes，章节内嵌轨道数据 ChapterTrack",
+                "",
+                "完整字段规范见仓库 docs/工程文件格式规范.md，其他应用可据此生成工程文件。",
+            };
+            var dialog = new ContentDialog
+            {
+                Title = "工程文件格式规范",
+                PrimaryButtonText = "关闭",
+                XamlRoot = Window.Content.XamlRoot,
+                Content = new TextBlock
+                {
+                    FontSize = 12.5,
+                    LineHeight = 21,
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = string.Join('\n', lines),
+                },
+            };
+            await dialog.ShowAsync();
+        }
+
+        /// <summary>
         /// Initializes the singleton application object.
         /// </summary>
         public App()

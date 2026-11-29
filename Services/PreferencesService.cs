@@ -6,12 +6,13 @@ namespace Novel.Services
     /// <summary>用户操作偏好（本地数据库：JSON 键值存储，随应用沙盒持久化）。</summary>
     public sealed class AppPreferences
     {
-        // 窗口几何
-        public int WindowWidth { get; set; } = 1440;
-        public int WindowHeight { get; set; } = 920;
+        // 窗口几何（默认普通窗口，不接近全屏）
+        public int WindowWidth { get; set; } = 1200;
+        public int WindowHeight { get; set; } = 780;
         /// <summary>窗口左上角 X；-32000 表示未记录（首启动默认居中）。</summary>
         public int WindowX { get; set; } = -32000;
         public int WindowY { get; set; } = -32000;
+        /// <summary>仅记录当前是否最大化；兼容旧偏好文件保留，启动时一律以普通窗口打开。</summary>
         public bool IsMaximized { get; set; }
 
         // 界面偏好
@@ -22,6 +23,9 @@ namespace Novel.Services
         public string LastChapterId { get; set; } = "";
         public string LastViewKey { get; set; } = "track";
         public string LastSideTab { get; set; } = "chars";
+
+        /// <summary>最近打开的工程文件路径（最新在前，最多 8 条，启动台展示）。</summary>
+        public List<string> RecentProjects { get; set; } = new();
     }
 
     /// <summary>

@@ -1,0 +1,302 @@
+<Page
+    x:Class="Novel.Views.LaunchPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Background="{ThemeResource WenshuPageBrush}">
+
+    <Grid x:Name="Root">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="250" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ———————— 左栏：品牌 + 最近项目 ———————— -->
+        <Border
+            Background="{ThemeResource WenshuPaneBrush}"
+            BorderBrush="{ThemeResource WenshuStrokeBrush}"
+            BorderThickness="0,0,1,0">
+            <Grid>
+                <StackPanel Margin="18,18,14,0">
+                    <StackPanel Orientation="Horizontal" Spacing="11">
+                        <Border Width="44" Height="44" CornerRadius="8">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#FF0067C0" Offset="0" />
+                                    <GradientStop Color="#FF4CC2FF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <TextBlock
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                FontSize="20"
+                                Text="📖" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock
+                                FontSize="15"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource WenshuInkBrush}"
+                                Text="墨匠" />
+                            <TextBlock
+                                FontSize="10.5"
+                                Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                Text="小说创作台 · v1.0" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <TextBlock
+                        Margin="2,20,2,0"
+                        FontSize="11"
+                        FontWeight="Bold"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        Text="最近项目" />
+                    <StackPanel Margin="0,8,0,0" Spacing="2" x:Name="RecentList" />
+                </StackPanel>
+
+                <TextBlock
+                    Margin="18,0,14,14"
+                    VerticalAlignment="Bottom"
+                    FontSize="10.5"
+                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                    LineHeight="17"
+                    Text="工程保存为 .mojiang 文件（格式规范见帮助菜单）&#x0a;自动保存已开启 · 每 30 秒"
+                    TextWrapping="Wrap" />
+            </Grid>
+        </Border>
+
+        <!-- ———————— 右区：欢迎 + 入口卡片 + 新建 + 导览 ———————— -->
+        <ScrollViewer Grid.Column="1" Padding="32,26,32,20">
+            <StackPanel MaxWidth="780" HorizontalAlignment="Left" Spacing="16">
+                <StackPanel Spacing="4">
+                    <TextBlock
+                        FontSize="21"
+                        FontWeight="Bold"
+                        Foreground="{ThemeResource WenshuInkBrush}"
+                        Text="欢迎回来，创作者" />
+                    <TextBlock
+                        FontSize="12.5"
+                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                        Text="选择一个项目继续，或开始一个全新的故事。" />
+                </StackPanel>
+
+                <Grid ColumnSpacing="12" RowSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Button
+                        x:Name="ContinueCard"
+                        Grid.Row="0"
+                        Grid.Column="0"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Background="{ThemeResource WenshuCardBrush}"
+                        BorderBrush="{ThemeResource WenshuAccentBrush}"
+                        BorderThickness="1"
+                        Click="OnContinueClick"
+                        CornerRadius="8"
+                        Padding="14,16"
+                        ToolTipService.ToolTip="打开上次工程继续写作">
+                        <StackPanel Spacing="5">
+                            <TextBlock FontSize="20" Text="📖" />
+                            <TextBlock
+                                x:Name="ContinueTitle"
+                                FontSize="13.5"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource WenshuInkBrush}" />
+                            <TextBlock
+                                x:Name="ContinueMeta"
+                                FontSize="11.5"
+                                Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        Grid.Row="0"
+                        Grid.Column="1"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Background="{ThemeResource WenshuCardBrush}"
+                        BorderBrush="{ThemeResource WenshuAccentBrush}"
+                        BorderThickness="1"
+                        Click="OnSampleClick"
+                        CornerRadius="8"
+                        Padding="14,16"
+                        ToolTipService.ToolTip="进入内置样例工程（本项目示例数据）">
+                        <StackPanel Spacing="5">
+                            <TextBlock FontSize="20" Text="🧭" />
+                            <TextBlock
+                                FontSize="13.5"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource WenshuInkBrush}"
+                                Text="进入样例工程《星海拾遗》" />
+                            <TextBlock
+                                FontSize="11.5"
+                                Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                Text="3 卷 8 章 · 内置示例数据 · 科幻悬疑双线" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        Grid.Row="1"
+                        Grid.Column="0"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Background="{ThemeResource WenshuCardBrush}"
+                        BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                        BorderThickness="1"
+                        Click="OnOpenClick"
+                        CornerRadius="8"
+                        Padding="14,16"
+                        ToolTipService.ToolTip="浏览 .mojiang 工程文件">
+                        <StackPanel Spacing="5">
+                            <TextBlock FontSize="20" Text="📂" />
+                            <TextBlock
+                                FontSize="13.5"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource WenshuInkBrush}"
+                                Text="打开本地项目…" />
+                            <TextBlock
+                                FontSize="11.5"
+                                Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                Text="浏览文件夹中的墨匠工程文件（兼容旧版 .json）" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button
+                        Grid.Row="1"
+                        Grid.Column="1"
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Left"
+                        Background="{ThemeResource WenshuCardBrush}"
+                        BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                        BorderThickness="1"
+                        Click="OnSpecClick"
+                        CornerRadius="8"
+                        Padding="14,16"
+                        ToolTipService.ToolTip="工程文件格式规范摘要">
+                        <StackPanel Spacing="5">
+                            <TextBlock FontSize="20" Text="📄" />
+                            <TextBlock
+                                FontSize="13.5"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource WenshuInkBrush}"
+                                Text="工程文件格式规范" />
+                            <TextBlock
+                                FontSize="11.5"
+                                Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                Text="查看 .mojiang 格式定义，其他应用可据此生成工程文件" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+
+                <Border
+                    Background="{ThemeResource WenshuCardBrush}"
+                    BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,16">
+                    <StackPanel Spacing="10">
+                        <TextBlock
+                            FontSize="13"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource WenshuInkBrush}"
+                            Text="新建作品" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox
+                                x:Name="NameBox"
+                                Width="260"
+                                Height="34"
+                                KeyDown="OnNameKeyDown"
+                                MaxLength="24"
+                                PlaceholderText="作品名称（如：雾都档案馆）" />
+                            <Button
+                                Click="OnCreateClick"
+                                Content="创建并开始"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </StackPanel>
+                        <StackPanel x:Name="TplRow" Orientation="Horizontal" Spacing="8">
+                            <Button
+                                Click="OnTemplateClick"
+                                Content="空白"
+                                CornerRadius="14"
+                                Padding="13,4"
+                                Tag="blank" />
+                            <Button
+                                Click="OnTemplateClick"
+                                Content="科幻"
+                                CornerRadius="14"
+                                Padding="13,4"
+                                Tag="scifi" />
+                            <Button
+                                Click="OnTemplateClick"
+                                Content="悬疑"
+                                CornerRadius="14"
+                                Padding="13,4"
+                                Tag="mystery" />
+                            <Button
+                                Click="OnTemplateClick"
+                                Content="都市"
+                                CornerRadius="14"
+                                Padding="13,4"
+                                Tag="urban" />
+                            <Button
+                                Click="OnTemplateClick"
+                                Content="仙侠"
+                                CornerRadius="14"
+                                Padding="13,4"
+                                Tag="xianxia" />
+                        </StackPanel>
+                        <TextBlock
+                            FontSize="10.5"
+                            Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                            Text="选择题材模板会自动生成第一卷、第一章与一段开场白；空白模板只建骨架。" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Spacing="8">
+                    <TextBlock
+                        FontSize="11"
+                        FontWeight="Bold"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        Text="快速导览 · 点击进入样例工程体验" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <Button Click="OnTourClick" CornerRadius="8" Padding="18,10" Tag="track" ToolTipService.ToolTip="轨道设计">
+                            <StackPanel Spacing="4">
+                                <TextBlock FontSize="17" HorizontalAlignment="Center" Text="🎬" />
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="轨道设计" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="OnTourClick" CornerRadius="8" Padding="18,10" Tag="relations" ToolTipService.ToolTip="人物关系图谱">
+                            <StackPanel Spacing="4">
+                                <TextBlock FontSize="17" HorizontalAlignment="Center" Text="🕸️" />
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="人物关系" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="OnTourClick" CornerRadius="8" Padding="18,10" Tag="pool" ToolTipService.ToolTip="资源池设计">
+                            <StackPanel Spacing="4">
+                                <TextBlock FontSize="17" HorizontalAlignment="Center" Text="🏞️" />
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="资源池" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="OnTourClick" CornerRadius="8" Padding="18,10" Tag="timeline" ToolTipService.ToolTip="事件时间线">
+                            <StackPanel Spacing="4">
+                                <TextBlock FontSize="17" HorizontalAlignment="Center" Text="📅" />
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="时间线" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Page>
