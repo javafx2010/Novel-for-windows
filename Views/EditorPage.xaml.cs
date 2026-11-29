@@ -30,6 +30,7 @@ namespace Novel.Views
         {
             LoadCurrentChapter();
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            ApplyExportLock();
         }
 
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -39,6 +40,17 @@ namespace Novel.Views
             {
                 UpdateTtsMenuState();
             }
+            if (e.PropertyName == nameof(MainViewModel.IsChapterExportLocked)) ApplyExportLock();
+        }
+
+        /// <summary>后台导出期间只锁本次导出的章节：标题、格式工具行、正文编辑都不可改。</summary>
+        private void ApplyExportLock()
+        {
+            var locked = ViewModel.IsChapterExportLocked;
+            TitleBox.IsReadOnly = locked;
+            foreach (var child in EditorTools.Children)
+                if (child is Control control) control.IsEnabled = !locked;
+            Editor.IsReadOnly = locked;
         }
 
         private void LoadCurrentChapter()

@@ -74,6 +74,80 @@ namespace Novel.ViewModels
         [ObservableProperty] private int _activeRelationIndex = -1;
         [ObservableProperty] private string _bookTitle = "";
 
+        // ———— 后台语音导出（顶部进度按钮 / 当前章节编辑锁） ————
+
+        /// <summary>导出进行中。</summary>
+        [ObservableProperty] private bool _isAudioExporting;
+
+        /// <summary>导出结束后仍保留进度按钮，供点击查看结果。</summary>
+        [ObservableProperty] private bool _hasAudioExportResult;
+
+        [ObservableProperty] private string _audioExportButtonText = "";
+        [ObservableProperty] private string _audioExportStatus = "";
+        [ObservableProperty] private int _audioExportDone;
+        [ObservableProperty] private int _audioExportTotal;
+        [ObservableProperty] private bool _audioExportIndeterminate = true;
+
+        /// <summary>本次导出覆盖的章节 Id；null 表示全书范围（所有章节都算在内）。</summary>
+        public HashSet<Guid>? AudioExportChapterIds { get; private set; }
+
+        /// <summary>当前章节是否属于本次导出范围。</summary>
+        public bool IsChapterInAudioExport => AudioExportChapterIds is null
+            || (CurrentChapter is { } ch && AudioExportChapterIds.Contains(ch.Id));
+
+        /// <summary>当前章节是否处于导出锁定：只锁被导出的章节，别的章节可照常编辑。</summary>
+        public bool IsChapterExportLocked => IsAudioExporting && IsChapterInAudioExport;
+
+        /// <summary>进度按钮可见：有导出状态，且当前章节正是被导出的章节之一。</summary>
+        public bool AudioExportButtonVisible =>
+            (IsAudioExporting || HasAudioExportResult) && IsChapterInAudioExport;
+
+        partial void OnIsAudioExportingChanged(bool value)
+        {
+            OnPropertyChanged(nameof(AudioExportButtonVisible));
+            OnPropertyChanged(nameof(IsChapterExportLocked));
+        }
+
+        partial void OnHasAudioExportResultChanged(bool value) => OnPropertyChanged(nameof(AudioExportButtonVisible));
+
+        /// <summary>当前导出任务的取消源；导出结束后置空（不 Dispose，避免与仍在收尾的任务竞争）。</summary>
+        public CancellationTokenSource? AudioExportCts { get; private set; }
+
+        public void BeginAudioExport(HashSet<Guid>? chapterIds)
+        {
+            AudioExportChapterIds = chapterIds;
+            AudioExportCts = new CancellationTokenSource();
+            HasAudioExportResult = false;
+            AudioExportStatus = "正在准备…";
+            AudioExportDone = 0;
+            AudioExportTotal = 1; // 进度条 Maximum 恒 ≥ 1，准备阶段靠 IsIndeterminate 显示
+            AudioExportIndeterminate = true;
+            AudioExportButtonText = "⏳ 导出中…";
+            IsAudioExporting = true;
+        }
+
+        public void ReportAudioExport(AudioExportService.Progress p)
+        {
+            AudioExportStatus = p.Message;
+            AudioExportDone = p.Done;
+            AudioExportTotal = Math.Max(1, p.Total);
+            AudioExportIndeterminate = p.Total <= 0;
+            AudioExportButtonText = p.Total > 0 ? $"⏳ 导出中 {p.Done}/{p.Total}" : "⏳ 导出中…";
+        }
+
+        public void FinishAudioExport(string message, string buttonText)
+        {
+            AudioExportStatus = message;
+            AudioExportIndeterminate = false;
+            if (AudioExportTotal > 0) AudioExportDone = AudioExportTotal;
+            AudioExportButtonText = buttonText;
+            HasAudioExportResult = true;
+            IsAudioExporting = false;
+            AudioExportCts = null;
+        }
+
+        public void CancelAudioExport() => AudioExportCts?.Cancel();
+
         /// <summary>
         /// 当前锁定的轨道所属人物 Id：null 表示未锁定（人物池全部可选）；
         /// Guid.Empty 表示旁白轨；其余为具体人物。一条轨道只允许放同一人物的片段。
@@ -82,6 +156,39 @@ namespace Novel.ViewModels
 
         /// <summary>当前锁定轨道的显示名，用于人物池提示。</summary>
         [ObservableProperty] private string _activeLaneName = "";
+
+        // ———— 人物池：最多直显 6 人，其余走「··· 更多」选择器 ————
+
+        public const int CharPoolVisibleCount = 6;
+
+        /// <summary>「··· 更多」按钮文案，标出折叠起来的人数。</summary>
+        [ObservableProperty] private string _moreCharsLabel = "··· 更多";
+
+        /// <summary>人物池直显名单（最多 6 人）；轨道锁定的人物优先置顶，保证仍可拖入。</summary>
+        public ObservableCollection<Character> CharPoolCharacters { get; } = new();
+
+        partial void OnActiveLaneCharIdChanged(Guid? value) => RefreshCharPool();
+
+        /// <summary>重算人物池直显名单；内容不变时不重建 chip，避免拖拽状态抖动。</summary>
+        public void RefreshCharPool()
+        {
+            var wanted = new List<Character>(CharPoolVisibleCount);
+            if (ActiveLaneCharId is Guid id && id != Guid.Empty)
+            {
+                var active = Characters.FirstOrDefault(c => c.Id == id);
+                if (active is not null) wanted.Add(active);
+            }
+            foreach (var c in Characters)
+            {
+                if (wanted.Count >= CharPoolVisibleCount) break;
+                if (!wanted.Contains(c)) wanted.Add(c);
+            }
+            var hidden = Characters.Count - wanted.Count;
+            MoreCharsLabel = hidden > 0 ? $"··· 更多 ({hidden})" : "··· 更多";
+            if (CharPoolCharacters.SequenceEqual(wanted)) return;
+            CharPoolCharacters.Clear();
+            foreach (var c in wanted) CharPoolCharacters.Add(c);
+        }
 
         // ———— 关系图：按分卷 / 章节过滤 ————
 
@@ -294,10 +401,11 @@ namespace Novel.ViewModels
             // 旧偏好可能残留已移除的「章节编辑」视图，统一落到轨道设计
             CurrentViewKey = prefs.LastViewKey == "editor" ? "track" : prefs.LastViewKey;
 
-            // 角色 / 事件增删后同步刷新「本章」分区
-            Characters.CollectionChanged += (_, _) => RefreshChapterSide();
+            // 角色 / 事件增删后同步刷新「本章」分区与人物池直显名单
+            Characters.CollectionChanged += (_, _) => { RefreshChapterSide(); RefreshCharPool(); };
             TimelineEvents.CollectionChanged += (_, _) => RefreshChapterSide();
             RefreshChapterSide();
+            RefreshCharPool();
 
             // 朗读状态回传（事件来自后台线程，切回 UI 线程更新）
             Services.TtsService.Instance.ProgressChanged += OnTtsProgress;
@@ -469,6 +577,9 @@ namespace Novel.ViewModels
             OnPropertyChanged(nameof(BreadcrumbText));
             OnPropertyChanged(nameof(HasCurrentChapter));
             OnPropertyChanged(nameof(ChapterWordsText));
+            OnPropertyChanged(nameof(IsChapterInAudioExport));
+            OnPropertyChanged(nameof(IsChapterExportLocked));
+            OnPropertyChanged(nameof(AudioExportButtonVisible));
             RefreshChapterSide();
         }
 
@@ -488,6 +599,10 @@ namespace Novel.ViewModels
 
         public void LoadProject(NovelProject project, string? filePath)
         {
+            // 外部生成的工程常把密集短台词塞进同一泳道，打开时自动拉开避免胶囊重叠；
+            // 示例书稿 / 新建作品不参与。
+            var adapted = filePath is null ? 0 : TrackLayoutService.AdaptImported(project);
+
             Project = project;
             CurrentFilePath = filePath ?? "";
             if (filePath is not null) RememberRecent(filePath);
@@ -555,7 +670,8 @@ namespace Novel.ViewModels
             SearchInput = "";
             RefreshPoolRefs();
             RefreshCounts();
-            SaveStatus = filePath is null ? "示例书稿" : "已打开";
+            SaveStatus = filePath is null ? "示例书稿"
+                : adapted > 0 ? $"已打开 · 轨道自动适配 {adapted} 段" : "已打开";
         }
 
         /// <summary>把界面集合回写到可序列化对象。</summary>

@@ -60,6 +60,7 @@ namespace Novel
 
         public async void RenameChapter(Chapter chapter)
         {
+            if (ViewModel.IsChapterExportLocked) return;
             var input = new TextBox { Text = chapter.Title };
             var dialog = new ContentDialog
             {
@@ -140,6 +141,7 @@ namespace Novel
 
         private void OnChapterRightTapped(object sender, RightTappedRoutedEventArgs e)
         {
+            if (ViewModel.IsChapterExportLocked) return;
             if (sender is not FrameworkElement fe || fe.DataContext is not Chapter chapter) return;
             ContextMenuService.Show(fe, e.GetPosition(fe), chapter.Title,
                 ContextMenuService.ChapterItems(chapter));
@@ -456,10 +458,19 @@ namespace Novel
 
         internal Views.TrackPage? TrackView => ViewFrame.Content as Views.TrackPage;
 
-        private void OnTrackInsertDialogue(object sender, RoutedEventArgs e) => TrackView?.InsertDialogue();
+        private void OnTrackInsertDialogue(object sender, RoutedEventArgs e)
+        {
+            if (!ViewModel.IsChapterExportLocked) TrackView?.InsertDialogue();
+        }
         private void OnTrackStopTts(object sender, RoutedEventArgs e) => Services.TtsService.Instance.Stop();
-        private void OnTrackAddScene(object sender, RoutedEventArgs e) => TrackView?.AddFirstSceneMark();
-        private void OnTrackAddEvent(object sender, RoutedEventArgs e) => TrackView?.AddFirstEventMark();
+        private void OnTrackAddScene(object sender, RoutedEventArgs e)
+        {
+            if (!ViewModel.IsChapterExportLocked) TrackView?.AddFirstSceneMark();
+        }
+        private void OnTrackAddEvent(object sender, RoutedEventArgs e)
+        {
+            if (!ViewModel.IsChapterExportLocked) TrackView?.AddFirstEventMark();
+        }
         private void OnTrackZoomOut(object sender, RoutedEventArgs e) => TrackView?.ZoomOut();
         private void OnTrackZoomIn(object sender, RoutedEventArgs e) => TrackView?.ZoomIn();
         private void OnTrackZoomReset(object sender, RoutedEventArgs e) => TrackView?.ZoomReset();
@@ -524,6 +535,12 @@ namespace Novel
         /// </summary>
         private async void OnExportAudio(object sender, RoutedEventArgs e)
         {
+            if (ViewModel.IsAudioExporting)
+            {
+                await ShowExportMessageAsync("已有语音导出任务在后台进行，可点击轨道工具条上的进度按钮查看。");
+                return;
+            }
+
             var chapterRadio = new RadioButton { Content = "当前章节", IsChecked = true, GroupName = "AudioScope" };
             var volumeRadio = new RadioButton { Content = "当前卷", GroupName = "AudioScope" };
             var bookRadio = new RadioButton { Content = "全部", GroupName = "AudioScope" };
@@ -568,50 +585,39 @@ namespace Novel
             }
 
             var invalid = Path.GetInvalidFileNameChars();
-            var safe = string.IsNullOrWhiteSpace(ViewModel.Project.Title)
-                ? "未命名小说"
-                : string.Join('_', ViewModel.Project.Title.Split(invalid, StringSplitOptions.RemoveEmptyEntries));
+            string Sanitize(string name) => string.Join('_', name.Split(invalid, StringSplitOptions.RemoveEmptyEntries));
+            // 建议文件名按导出范围取：章节导出用章节名，卷导出用卷名，全部用书名
+            var baseName = scope == AudioExportService.Scope.Chapter
+                ? Sanitize(ViewModel.CurrentChapter?.Title ?? "")
+                : scope == AudioExportService.Scope.Volume
+                    ? Sanitize(ViewModel.Volumes.FirstOrDefault(
+                        v => ViewModel.CurrentChapter is { } ch && v.Chapters.Contains(ch))?.Title ?? "")
+                    : Sanitize(ViewModel.Project.Title);
+            if (string.IsNullOrWhiteSpace(baseName))
+                baseName = Sanitize(ViewModel.Project.Title);
+            if (string.IsNullOrWhiteSpace(baseName))
+                baseName = "未命名小说";
             var picker = new Windows.Storage.Pickers.FileSavePicker();
             WinRT.Interop.InitializeWithWindow.Initialize(picker, App.WindowHandle);
             picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
-            picker.SuggestedFileName = safe + "-语音";
+            picker.SuggestedFileName = baseName + "-语音";
             picker.FileTypeChoices.Add("WAV 语音文件", new List<string> { ".wav" });
             var file = await picker.PickSaveFileAsync();
             if (file is null) return;
 
-            var status = new TextBlock { Text = "正在准备…", TextWrapping = TextWrapping.Wrap };
-            var bar = new ProgressBar { IsIndeterminate = true, Minimum = 0, Maximum = 100 };
-            var cancelButton = new Button { Content = "取消导出", HorizontalAlignment = HorizontalAlignment.Center };
-            var progressDialog = new ContentDialog
+            // 后台导出：不再弹模态进度框。进度按钮与编辑锁只在本次导出覆盖的章节生效。
+            HashSet<Guid>? exportChapterIds = scope switch
             {
-                Title = "正在导出语音文件",
-                XamlRoot = App.Window.Content.XamlRoot,
-                Content = new StackPanel
-                {
-                    Width = 400,
-                    Spacing = 12,
-                    Children = { status, bar, cancelButton },
-                },
+                AudioExportService.Scope.Chapter => ViewModel.CurrentChapter is { } ch
+                    ? new HashSet<Guid> { ch.Id } : null,
+                AudioExportService.Scope.Volume => ViewModel.Volumes.FirstOrDefault(
+                    v => ViewModel.CurrentChapter is { } cur && v.Chapters.Contains(cur))
+                    ?.Chapters.Select(c => c.Id).ToHashSet(),
+                _ => null, // 全书范围：所有章节都算在内
             };
-            using var cts = new CancellationTokenSource();
-            var finished = false;
-            cancelButton.Click += (_, _) =>
-            {
-                if (finished) progressDialog.Hide();
-                else cts.Cancel();
-            };
-            var progress = new Progress<AudioExportService.Progress>(p =>
-            {
-                status.Text = p.Message;
-                if (p.Total > 0)
-                {
-                    bar.IsIndeterminate = false;
-                    bar.Maximum = p.Total;
-                    bar.Value = p.Done;
-                }
-            });
-
-            _ = progressDialog.ShowAsync();
+            ViewModel.BeginAudioExport(exportChapterIds);
+            var cts = ViewModel.AudioExportCts!;
+            var progress = new Progress<AudioExportService.Progress>(ViewModel.ReportAudioExport);
             try
             {
                 var result = await AudioExportService.ExportAsync(
@@ -621,25 +627,16 @@ namespace Novel
                         ViewModel.CurrentChapter),
                     progress, cts.Token);
                 ViewModel.SaveStatus = result;
-                Finish($"✓ {result}\n\n文件：{file.Path}");
+                ViewModel.FinishAudioExport($"✓ {result}\n\n文件：{file.Path}", "✓ 导出完成");
             }
             catch (OperationCanceledException)
             {
-                Finish("导出已取消，未生成语音文件。");
+                ViewModel.FinishAudioExport("导出已取消，未生成语音文件。", "导出已取消");
             }
             catch (Exception ex)
             {
                 ViewModel.SaveStatus = "语音导出失败";
-                Finish("导出失败：" + ex.Message);
-            }
-
-            void Finish(string message)
-            {
-                finished = true;
-                status.Text = message;
-                bar.IsIndeterminate = false;
-                bar.Value = bar.Maximum;
-                cancelButton.Content = "关闭";
+                ViewModel.FinishAudioExport("导出失败：" + ex.Message, "✕ 导出失败");
             }
         }
 

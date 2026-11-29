@@ -24,6 +24,7 @@
                 Foreground="{ThemeResource WenshuInkTertiaryBrush}"
                 Text="{x:Bind ViewModel.BreadcrumbText, Mode=OneWay}" />
             <TextBox
+                x:Name="TitleBox"
                 HorizontalAlignment="Center"
                 Width="560"
                 FontFamily="{StaticResource WenshuDisplayFont}"
@@ -37,6 +38,7 @@
 
         <!-- 编辑器工具行 -->
         <StackPanel
+            x:Name="EditorTools"
             Grid.Row="1"
             HorizontalAlignment="Center"
             Orientation="Horizontal"

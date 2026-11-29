@@ -474,7 +474,7 @@
                                     BorderThickness="1"
                                     CornerRadius="11">
                                     <StackPanel>
-                                        <ItemsControl ItemsSource="{x:Bind ViewModel.Characters, Mode=OneWay}">
+                                        <ItemsControl ItemsSource="{x:Bind ViewModel.CharPoolCharacters, Mode=OneWay}">
                                             <ItemsControl.ItemsPanel>
                                                 <ItemsPanelTemplate>
                                                     <ItemsWrapGrid ItemWidth="112" Orientation="Horizontal" />
@@ -554,7 +554,7 @@
                                                 BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
                                                 BorderThickness="1"
                                                 Click="OnMoreCharacters"
-                                                Content="··· 更多"
+                                                Content="{x:Bind ViewModel.MoreCharsLabel, Mode=OneWay}"
                                                 CornerRadius="16"
                                                 FontSize="11"
                                                 Foreground="{ThemeResource WenshuInkSecondaryBrush}" />

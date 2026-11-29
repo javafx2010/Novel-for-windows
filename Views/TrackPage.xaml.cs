@@ -206,6 +206,8 @@ namespace Novel.Views
             TtsService.Instance.SegmentStarted += OnTrackSegmentStarted;
             TtsService.Instance.Stopped += OnTrackTtsStopped;
             TtsService.Instance.ProgressChanged += OnTtsProgress;
+            ViewModel.PropertyChanged += OnExportStateChanged;
+            ApplyExportLock();
         }
 
         protected override void OnNavigatedFrom(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
@@ -216,7 +218,71 @@ namespace Novel.Views
             TtsService.Instance.Stop();
             BgmService.Instance.Stop();
             ClearClipHighlight();
+            ViewModel.PropertyChanged -= OnExportStateChanged;
             base.OnNavigatedFrom(e);
+        }
+
+        // ———— 后台语音导出：进度按钮 / 进度框 / 当前章节编辑锁 ————
+
+        private ContentDialog? _exportDialog;
+
+        private void OnExportStateChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(MainViewModel.IsChapterExportLocked)) ApplyExportLock();
+        }
+
+        /// <summary>只锁定本次导出覆盖的章节：轨道画布不可点选 / 拖动，播放与抓手禁用；滚动条仍可查看。</summary>
+        private void ApplyExportLock()
+        {
+            var locked = ViewModel.IsChapterExportLocked;
+            TrackGrid.IsHitTestVisible = !locked;
+            PlayBtn.IsEnabled = !locked;
+            PanModeBtn.IsEnabled = !locked;
+        }
+
+        /// <summary>点击顶部进度按钮：调出进度框；后台导出不因此中断。</summary>
+        private async void OnAudioExportBtnClick(object sender, RoutedEventArgs e)
+        {
+            if (_exportDialog is not null) return;
+
+            Binding Bind(string path) => new()
+            {
+                Source = ViewModel,
+                Path = new PropertyPath(path),
+                Mode = BindingMode.OneWay,
+            };
+
+            var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+            status.SetBinding(TextBlock.TextProperty, Bind(nameof(MainViewModel.AudioExportStatus)));
+
+            var bar = new ProgressBar { Minimum = 0 };
+            bar.SetBinding(ProgressBar.IsIndeterminateProperty, Bind(nameof(MainViewModel.AudioExportIndeterminate)));
+            bar.SetBinding(ProgressBar.MaximumProperty, Bind(nameof(MainViewModel.AudioExportTotal)));
+            bar.SetBinding(ProgressBar.ValueProperty, Bind(nameof(MainViewModel.AudioExportDone)));
+
+            var cancelButton = new Button
+            {
+                Content = "取消导出",
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            cancelButton.SetBinding(Control.IsEnabledProperty, Bind(nameof(MainViewModel.IsAudioExporting)));
+            cancelButton.Click += (_, _) => ViewModel.CancelAudioExport();
+
+            var dialog = new ContentDialog
+            {
+                Title = "语音导出进度",
+                CloseButtonText = "关闭",
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new StackPanel
+                {
+                    Width = 400,
+                    Spacing = 12,
+                    Children = { status, bar, cancelButton },
+                },
+            };
+            dialog.Closed += (_, _) => _exportDialog = null;
+            _exportDialog = dialog;
+            await dialog.ShowAsync();
         }
 
         /// <summary>切换章节后由外部调用（当前页缓存时不会重新导航）。</summary>
