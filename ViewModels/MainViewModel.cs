@@ -514,6 +514,7 @@ namespace Novel.ViewModels
             foreach (var n in project.Notes) Notes.Add(n);
             Scenes.Clear();
             foreach (var s in project.Scenes) Scenes.Add(s);
+            EnsureSceneNumbers(); // 旧存档 / 示例数据的场景没有编号，按集合顺序补齐
             TimelineEvents.Clear();
             var chapterTitles = project.Volumes
                 .SelectMany(v => v.Chapters)
@@ -1361,6 +1362,49 @@ namespace Novel.ViewModels
             return chips;
         }
 
+        // ———————————————————— 场景编号 ————————————————————
+
+        /// <summary>编号格式：S001、S002…（按项目内最大序号递增）。</summary>
+        private const string SceneNumberPrefix = "S";
+        private const int SceneNumberDigits = 3;
+
+        private static bool TryParseSceneNumber(string? number, out int seq)
+        {
+            seq = 0;
+            if (string.IsNullOrWhiteSpace(number)) return false;
+            var text = number.Trim();
+            if (!text.StartsWith(SceneNumberPrefix, StringComparison.OrdinalIgnoreCase)) return false;
+            return int.TryParse(text[SceneNumberPrefix.Length..], out seq) && seq > 0;
+        }
+
+        private static string FormatSceneNumber(int seq) =>
+            SceneNumberPrefix + seq.ToString($"D{SceneNumberDigits}");
+
+        /// <summary>下一个可用场景编号：取现有编号中的最大序号 + 1。</summary>
+        private string NextSceneNumber()
+        {
+            var max = 0;
+            foreach (var s in Scenes)
+                if (TryParseSceneNumber(s.Number, out var seq) && seq > max) max = seq;
+            return FormatSceneNumber(max + 1);
+        }
+
+        /// <summary>为缺少编号的场景按集合顺序补号（兼容旧存档与示例数据）。</summary>
+        private void EnsureSceneNumbers()
+        {
+            var used = new HashSet<int>();
+            foreach (var s in Scenes)
+                if (TryParseSceneNumber(s.Number, out var seq)) used.Add(seq);
+            var next = 1;
+            foreach (var s in Scenes)
+            {
+                if (!string.IsNullOrWhiteSpace(s.Number)) continue; // 保留已有编号（含用户自定义）
+                while (used.Contains(next)) next++;
+                s.Number = FormatSceneNumber(next);
+                used.Add(next);
+            }
+        }
+
         [RelayCommand]
         private async Task AddSceneAsync() => await CreateSceneAsync();
 
@@ -1370,7 +1414,7 @@ namespace Novel.ViewModels
         /// </summary>
         public async Task<Scene?> CreateSceneAsync(Guid? chapterId = null)
         {
-            var scene = new Scene { Color = Palette[1] };
+            var scene = new Scene { Color = Palette[1], Number = NextSceneNumber() };
             if (chapterId is { } id) scene.ChapterIds.Add(id);
             if (await EditSceneDialogAsync(scene, "新建场景") != "saved") return null;
             Scenes.Add(scene);
@@ -1390,6 +1434,7 @@ namespace Novel.ViewModels
             while (Scenes.Any(s => s.Name == $"新场景 {n}")) n++;
             var scene = new Scene
             {
+                Number = NextSceneNumber(),
                 Name = $"新场景 {n}",
                 Color = Palette[Scenes.Count % Palette.Length],
             };
@@ -1423,6 +1468,7 @@ namespace Novel.ViewModels
         /// <summary>场景设计抽屉（1 基本信息 / 2 环境氛围 / 3 配乐 / 4 关联）。返回 saved / deleted / cancelled。</summary>
         private async Task<string> EditSceneDialogAsync(Scene scene, string title)
         {
+            var number = new TextBox { Header = "场景编号（自动生成）", Text = scene.Number };
             var name = new TextBox { PlaceholderText = "场景名，如：钟楼下的修理铺", Text = scene.Name };
             var stype = new ComboBox
             {
@@ -1467,6 +1513,7 @@ namespace Novel.ViewModels
             var loop = new CheckBox { Content = "循环播放", IsChecked = scene.BgmLoop };
 
             var panel = new StackPanel { Spacing = 10 };
+            panel.Children.Add(number);
             panel.Children.Add(name);
             panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { stype, emoji } });
             panel.Children.Add(desc);
@@ -1511,6 +1558,7 @@ namespace Novel.ViewModels
             if (result == ContentDialogResult.Secondary) return "deleted";
             if (result != ContentDialogResult.Primary) return "cancelled";
 
+            scene.Number = number.Text.Trim();
             scene.Name = name.Text.Trim();
             scene.SType = stype.SelectedItem as string ?? scene.SType;
             scene.Emoji = emoji.Text.Trim();
@@ -1582,7 +1630,8 @@ namespace Novel.ViewModels
             foreach (var scene in Scenes)
             {
                 if (!scene.ChapterIds.Contains(chapter.Id)) continue;
-                track.Scenes.Add(new TrackMark { RefId = scene.Id, Start = sceneStart, Dur = 6 });
+                // 场景默认以 10 秒为一格，首尾相接铺满时间轴
+                track.Scenes.Add(new TrackMark { RefId = scene.Id, Start = sceneStart, Dur = 10 });
                 sceneStart += 10;
             }
 

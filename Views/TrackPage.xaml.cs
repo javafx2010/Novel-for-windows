@@ -37,8 +37,14 @@ namespace Novel.Views
         /// <summary>新建对话 / 旁白片段的默认时长（秒）：足够容纳头像、徽章、台词与右缘拉伸把手。</summary>
         private const double DefaultClipDur = 8;
 
+        /// <summary>右键菜单「插入片段」的默认时长（秒）。</summary>
+        private const double ContextClipDur = 30;
+
         /// <summary>新建事件标注的默认时长（秒）。</summary>
         private const double DefaultEventDur = 6;
+
+        /// <summary>场景单元（秒）：场景块默认时长 / 场景带分格单位，一个场景占一格。</summary>
+        private const int SceneUnitSeconds = 10;
 
         /// <summary>
         /// 片段最小可视宽度（px）。胶囊内部头像 / 徽章 / 名称 / 时间是 Auto 列（合计约 148px），
@@ -66,6 +72,7 @@ namespace Novel.Views
 
         // 轨道锁定：点击已有角色的轨道后，人物池只允许该人物；保存轨道头引用以便局部刷新高亮
         private readonly Dictionary<TrackLane, Border> _laneHeads = new();
+        private long _laneDragEndTick;
 
         // 播放头
         private Rectangle? _playhead;
@@ -74,6 +81,8 @@ namespace Novel.Views
         private double _playheadTime = 2;
         private double _playheadGrabPointerX;
         private double _playheadGrabTime;
+        private uint _playheadPointerId;
+        private bool _playheadDragging;
 
         // 朗读高亮：TtsSegment 实例 → 片段与可视框
         private readonly Dictionary<TtsSegment, (TrackClip Clip, CursorGrid Box)> _ttsMap = new();
@@ -172,10 +181,7 @@ namespace Novel.Views
             ViewModel.ActiveLaneName = "";
             var chapter = ViewModel.CurrentChapter;
             if (chapter is not null)
-            {
-                TitleBox.Text = chapter.Title;
                 EnsureSpareLane(ViewModel.EnsureChapterTrack(chapter));
-            }
             BuildTrack();
         }
 
@@ -263,6 +269,7 @@ namespace Novel.Views
             _playhead = null;
             _playheadMarker = null;
             _playheadHit = null;
+            _playheadDragging = false;
             _panLayer = null;
             _panning = false;
             _laneHeads.Clear();
@@ -323,10 +330,18 @@ namespace Novel.Views
             // 3 · 人物泳道
             foreach (var lane in track.Lanes)
             {
-                var head = AddHeaderCell(row, BuildCharLaneHeader(lane));
+                // 透明命中层铺满轨道头：ProtectedCursor 只能设在派生容器上，
+                // 用 CursorGrid 让整块轨道头悬停即显示手型，并承接拖拽排序
+                var host = new CursorGrid
+                {
+                    Background = new SolidColorBrush(GColors.Transparent),
+                    Child = BuildCharLaneHeader(lane),
+                };
+                var head = AddHeaderCell(row, host);
                 _laneHeads[lane] = head;
-                if (!lane.Unbound) AttachLaneHeadDrag(head, lane, row - 2);
                 BuildLaneCanvas(row, lane);
+                // 画布单元格已入 Grid，此时才能把整行（头 + 画布）一起纳入浮动集合
+                if (!lane.Unbound) AttachLaneHeadDrag(host, lane, row);
                 row++;
             }
 
@@ -615,14 +630,17 @@ namespace Novel.Views
             // 点击 / 拖动标尺定位播放头
             canvas.PointerPressed += OnRulerPressed;
             canvas.PointerMoved += OnRulerMoved;
-            canvas.PointerReleased += ReleasePointer;
+            canvas.PointerReleased += OnRulerReleased;
+            canvas.PointerCanceled += OnRulerReleased;
             AddRightCell(row, canvas);
         }
 
         private void OnRulerPressed(object sender, PointerRoutedEventArgs e)
         {
             if (sender is not Canvas canvas) return;
-            _playheadTime = ClampTime(e.GetCurrentPoint(canvas).Position.X / Pps);
+            var point = e.GetCurrentPoint(canvas);
+            if (!point.Properties.IsLeftButtonPressed) return; // 右键交给画布右键菜单，不移动播放头
+            _playheadTime = ClampTime(point.Position.X / Pps);
             UpdatePlayhead();
             canvas.CapturePointer(e.Pointer);
         }
@@ -630,11 +648,18 @@ namespace Novel.Views
         private void OnRulerMoved(object sender, PointerRoutedEventArgs e)
         {
             if (sender is not Canvas canvas) return;
-            if (e.GetCurrentPoint(canvas).Properties.IsLeftButtonPressed)
-            {
-                _playheadTime = ClampTime(e.GetCurrentPoint(canvas).Position.X / Pps);
-                UpdatePlayhead();
-            }
+            var point = e.GetCurrentPoint(canvas);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            // 拖动过程连续跟手，松手时才吸附到 0.5 秒刻度
+            _playheadTime = Math.Clamp(point.Position.X / Pps, 0, TrackSeconds);
+            UpdatePlayhead();
+        }
+
+        private void OnRulerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            _playheadTime = ClampTime(_playheadTime);
+            UpdatePlayhead();
+            ReleasePointer(sender, e);
         }
 
         private double ClampTime(double seconds) => Math.Clamp(Snap(seconds), 0, TrackSeconds);
@@ -654,20 +679,38 @@ namespace Novel.Views
 
         private void OnPlayheadPressed(object sender, PointerRoutedEventArgs e)
         {
-            if (_playheadHit is null) return;
+            if (_playheadHit is null || _playheadDragging) return;
+            var point = e.GetCurrentPoint(null); // 窗口坐标：命中层会跟着播放头移动，不能用相对它的坐标
+            if (!point.Properties.IsLeftButtonPressed) return;
             // 记录抓取偏移，避免按下瞬间播放头跳变
-            _playheadGrabPointerX = e.GetCurrentPoint(_playheadHit).Position.X;
+            _playheadGrabPointerX = point.Position.X;
             _playheadGrabTime = _playheadTime;
+            _playheadPointerId = e.Pointer.PointerId;
+            _playheadDragging = true;
             _playheadHit.CapturePointer(e.Pointer);
+            e.Handled = true;
         }
 
         private void OnPlayheadMoved(object sender, PointerRoutedEventArgs e)
         {
-            if (_playheadHit is null) return;
-            if (!e.GetCurrentPoint(_playheadHit).Properties.IsLeftButtonPressed) return;
-            var dx = e.GetCurrentPoint(_playheadHit).Position.X - _playheadGrabPointerX;
+            if (!_playheadDragging || e.Pointer.PointerId != _playheadPointerId) return;
+            var point = e.GetCurrentPoint(null);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            var dx = point.Position.X - _playheadGrabPointerX;
+            // 拖动过程不吸附，保证播放头实时跟随鼠标；松手时再对齐刻度
             _playheadTime = Math.Clamp(_playheadGrabTime + dx / Pps, 0, TrackSeconds);
             UpdatePlayhead();
+            e.Handled = true;
+        }
+
+        private void OnPlayheadReleased(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_playheadDragging || e.Pointer.PointerId != _playheadPointerId) return;
+            _playheadDragging = false;
+            _playheadTime = ClampTime(_playheadTime); // 松手吸附到 0.5 秒刻度
+            UpdatePlayhead();
+            ReleasePointer(sender, e);
+            e.Handled = true;
         }
 
         // ———— 场景带 ————
@@ -687,14 +730,16 @@ namespace Novel.Views
                 FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center,
             });
-            panel.Children.Add(new TextBlock
+            var name = new TextBlock
             {
-                Text = $"场景 · {track.Scenes.Count}",
+                Text = "场景",
                 FontSize = 10.5,
                 FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                 Foreground = Res("WenshuAccentBrush"),
                 VerticalAlignment = VerticalAlignment.Center,
-            });
+            };
+            ToolTipService.SetToolTip(name, $"本章共 {track.Scenes.Count} 个场景标注");
+            panel.Children.Add(name);
             var add = BuildMiniAddButton("添加本章场景到时间轴");
             var flyout = BuildSceneFlyout();
             add.Click += (_, _) => flyout.ShowAt(add);
@@ -854,11 +899,81 @@ namespace Novel.Views
             AddRightCell(row, cell);
         }
 
+        /// <summary>
+        /// 轨道画布空白区右键菜单（人物泳道 / 事件轨道 / 标尺）。
+        /// 场景带、片段、事件标注各有专属菜单并已置 Handled，不会重复弹出。
+        /// </summary>
+        private void OnTrackGridRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (ViewModel.CurrentChapter is null) return;
+
+            var pos = e.GetPosition(TrackGrid);
+            if (pos.X < HeaderWidth) return; // 左侧轨道头列不弹画布菜单
+
+            var at = ClampTime((pos.X - HeaderWidth) / Pps);
+            var lane = HitLaneAt(pos.Y);
+
+            ContextMenuService.Show(TrackGrid, pos, $"轨道 · {Clock(at)}",
+                new CtxItem("➕ 在此插入片段（30 秒）", () => InsertClipAt(at, lane), "默认 30 秒"),
+                CtxItem.Line(),
+                new CtxItem("▶ 从此处播放", () => PlayTrackFrom(at)));
+
+            e.Handled = true;
+        }
+
+        /// <summary>按画布 Y 坐标取右键所在的人物泳道；标尺 / 场景带 / 事件轨道返回 null。</summary>
+        private TrackLane? HitLaneAt(double y)
+        {
+            var bandTop = RulerHeight + SceneLaneHeight;
+            var bandBottom = bandTop + Track.Lanes.Count * LaneHeight;
+            if (y < bandTop || y >= bandBottom) return null;
+            var index = (int)((y - bandTop) / LaneHeight);
+            return index >= 0 && index < Track.Lanes.Count ? Track.Lanes[index] : null;
+        }
+
+        /// <summary>
+        /// 在右键时间点插入默认 30 秒的片段：起点吸附 0.5 秒刻度，
+        /// 优先落在右键所在泳道，没有则回退到当前选中轨 / 第一条已绑定轨。
+        /// </summary>
+        private void InsertClipAt(double at, TrackLane? hitLane)
+        {
+            if (ViewModel.CurrentChapter is null) return;
+
+            // 预留空轨未绑定人物，不能承载对话片段
+            var lane = hitLane is { Unbound: false } ? hitLane
+                : _selectedLane is { Unbound: false } selected ? selected
+                : Track.Lanes.FirstOrDefault(l => !l.Unbound);
+            if (lane is null)
+            {
+                ViewModel.TtsStatus = "还没有人物轨道 · 请先从右侧人物池拖入人物";
+                return;
+            }
+
+            // 保证 30 秒片段完整落在 60 秒时间轴内，必要时把起点前移
+            var start = Math.Min(ClampTime(at), TrackSeconds - ContextClipDur);
+            var isNarration = lane.CharId == Guid.Empty;
+            var clip = new TrackClip
+            {
+                Start = start,
+                Dur = ContextClipDur,
+                Type = isNarration ? "旁白" : "对话",
+                Label = isNarration ? "旁白" : "对话",
+            };
+            lane.Clips.Add(clip);
+            _selectedClip = clip;
+            _selectedLane = lane;
+            ViewModel.SaveStatus = "未保存";
+            ViewModel.TtsStatus = $"已插入 {ContextClipDur:0} 秒片段 · {Clock(start)} ·「{lane.Name}」";
+            BuildTrack();
+        }
+
         /// <summary>场景带空白区右键菜单：直接添加场景（入池）/ 完整设计 / 标注场景池中已有场景。</summary>
         private void ShowSceneLaneMenu(FrameworkElement anchor, Windows.Foundation.Point position, double at)
         {
             var items = new List<CtxItem>
             {
+                new("➕ 在此插入片段（30 秒）", () => InsertClipAt(at, null), "默认 30 秒"),
+                CtxItem.Line(),
                 new("⚡ 直接添加场景", () => QuickAddSceneAt(at), "自动收入场景池"),
                 new("📝 新建场景（完整设计）", () => _ = CreateSceneAtAsync(at), "关联本章"),
             };
@@ -955,7 +1070,7 @@ namespace Novel.Views
             };
             ToolTipService.SetToolTip(name, lane.Unbound
                 ? "常驻预留轨道：从右侧人物池拖入人物，即自动创建该人物轨道"
-                : "双击重命名轨道 · 拖动轨道头可排序");
+                : "按住上下拖动排序 · 双击重命名轨道");
             panel.Children.Add(name);
 
             // 预留空轨道不可删除 / 重命名 / 排序，否则会被自动补回，徒增困惑
@@ -999,50 +1114,117 @@ namespace Novel.Views
             BuildTrack();
         }
 
-        /// <summary>轨道头拖动排序：落点在头列上半 / 下半分别插入到目标之前 / 之后。</summary>
-        private void AttachLaneHeadDrag(Border head, TrackLane lane, int laneIndex)
+        /// <summary>
+        /// 轨道头拖拽排序：悬停显示手型，按住上下拖动实时跟手，松手按插入线落点重排。
+        /// 用 Pointer + CapturePointer（与片段拖动一致），不走系统 CanDrag，避免长按延迟与拖影。
+        /// </summary>
+        private void AttachLaneHeadDrag(CursorGrid host, TrackLane lane, int row)
         {
-            head.CanDrag = true;
-            head.AllowDrop = true;
-            head.DragStarting += (_, e) =>
+            host.PointerCursor = HandCursor;
+            ToolTipService.SetToolTip(host, "按住上下拖动排序 · 双击轨道名重命名");
+
+            double grabY = 0;
+            uint activePointer = 0;
+            bool pressed = false;
+            bool dragging = false;
+            int target = 0;
+            Border? dropLine = null;
+            // 该行所有单元格（轨道头 + 画布），拖动时一起浮动
+            var cells = TrackGrid.Children
+                .OfType<FrameworkElement>()
+                .Where(c => Grid.GetRow(c) == row)
+                .ToList();
+
+            host.PointerPressed += (_, e) =>
             {
-                e.Data.SetText("lane:" + lane.Id.ToString());
-                e.Data.Properties["laneId"] = lane.Id.ToString();
-                e.Data.RequestedOperation =
-                    Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+                if (pressed || IsInsideButton(e.OriginalSource as DependencyObject)) return;
+                if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed) return;
+                grabY = e.GetCurrentPoint(null).Position.Y;
+                activePointer = e.Pointer.PointerId;
+                pressed = true;
+                dragging = false;
             };
-            head.DragOver += (_, e) =>
+
+            host.PointerMoved += (_, e) =>
             {
-                if (e.Handled) return;
-                e.AcceptedOperation =
-                    Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
-                if (e.DragUIOverride is not null) e.DragUIOverride.Caption = "移动到此";
-                e.Handled = true;
-            };
-            head.Drop += async (_, e) =>
-            {
-                if (e.Handled) return;
-                e.Handled = true;
-                string? text = null;
-                if (e.DataView.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text))
+                if (!pressed || e.Pointer.PointerId != activePointer) return;
+                var dy = e.GetCurrentPoint(null).Position.Y - grabY;
+                if (!dragging)
                 {
-                    text = await e.DataView.GetTextAsync();
+                    if (Math.Abs(dy) < 3) return;
+                    dragging = true;
+                    host.CapturePointer(e.Pointer); // 越过阈值才捕获，双击重命名不受影响
                 }
-                if (text is null || !text.StartsWith("lane:", StringComparison.Ordinal)) return;
-                if (!Guid.TryParse(text[5..], out var id) || id != lane.Id) return;
 
+                foreach (var cell in cells)
+                {
+                    cell.RenderTransform = new TranslateTransform { Y = dy };
+                    Canvas.SetZIndex(cell, 5);
+                }
                 var oldIndex = Track.Lanes.IndexOf(lane);
-                var before = e.GetPosition(head).Y < head.ActualHeight / 2;
-                var target = before ? laneIndex : laneIndex + 1;
-                if (target > oldIndex) target--;
-                if (target < 0) target = 0;
-                if (target == oldIndex) return;
-
-                Track.Lanes.RemoveAt(oldIndex);
-                Track.Lanes.Insert(Math.Min(target, Track.Lanes.Count), lane);
-                ViewModel.SaveStatus = "未保存";
-                BuildTrack();
+                // 末尾预留空轨固定在最后，不参与排序
+                var lastSortable = Track.Lanes.FindLastIndex(l => !l.Unbound);
+                if (lastSortable < 0) lastSortable = Track.Lanes.Count - 1;
+                target = Math.Clamp(oldIndex + (int)Math.Round(dy / LaneHeight), 0, lastSortable);
+                dropLine = EnsureLaneDropLine(dropLine);
+                ((TranslateTransform)dropLine.RenderTransform).Y =
+                    RulerHeight + SceneLaneHeight + target * LaneHeight - 1.5;
+                e.Handled = true;
             };
+
+            void Finish(PointerRoutedEventArgs e)
+            {
+                if (!pressed || e.Pointer.PointerId != activePointer) return;
+                pressed = false;
+                if (dragging)
+                {
+                    if (host.PointerCaptures.Any(p => p.PointerId == activePointer))
+                        host.ReleasePointerCapture(e.Pointer);
+                    if (dropLine is not null) TrackGrid.Children.Remove(dropLine);
+                    dropLine = null;
+                    foreach (var cell in cells)
+                    {
+                        cell.RenderTransform = null;
+                        Canvas.SetZIndex(cell, 0);
+                    }
+                    var oldIndex = Track.Lanes.IndexOf(lane);
+                    if (oldIndex >= 0 && target != oldIndex)
+                    {
+                        Track.Lanes.RemoveAt(oldIndex);
+                        Track.Lanes.Insert(Math.Min(target, Track.Lanes.Count), lane);
+                        ViewModel.SaveStatus = "未保存";
+                        BuildTrack(); // 末尾会重排并同步右栏出场人物卡
+                    }
+                    _laneDragEndTick = Environment.TickCount64; // 抑制松手后短时内的误点击锁定
+                    e.Handled = true;
+                }
+                dragging = false;
+            }
+
+            host.PointerReleased += (_, e) => Finish(e);
+            host.PointerCanceled += (_, e) => Finish(e);
+        }
+
+        /// <summary>拖拽排序时，在目标泳道行下方画一条强调色插入线（跨轨道头 + 画布两列）。</summary>
+        private Border EnsureLaneDropLine(Border? existing)
+        {
+            if (existing is not null) return existing;
+            var line = new Border
+            {
+                Height = 3,
+                Background = Res("WenshuAccentBrush"),
+                IsHitTestVisible = false,
+                VerticalAlignment = VerticalAlignment.Top,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                RenderTransform = new TranslateTransform(),
+            };
+            Canvas.SetZIndex(line, 10); // 盖在浮动的轨道行之上
+            Grid.SetRow(line, 0);
+            Grid.SetRowSpan(line, Math.Max(1, TrackGrid.RowDefinitions.Count));
+            Grid.SetColumn(line, 0);
+            Grid.SetColumnSpan(line, 2);
+            TrackGrid.Children.Add(line);
+            return line;
         }
 
         private void BuildLaneCanvas(int row, TrackLane lane)
@@ -1267,7 +1449,7 @@ namespace Novel.Views
                 var dx = e.GetCurrentPoint(null).Position.X - resizeGrabX;
                 if (!resizeMoved && Math.Abs(dx) < 3) return;
                 resizeMoved = true;
-                var dur = Math.Clamp(Snap(resizeOriginDur + dx / Pps), 0.5, TrackSeconds - clip.Start);
+                var dur = Math.Clamp(resizeOriginDur + dx / Pps, 0.5, TrackSeconds - clip.Start);
                 if (Math.Abs(dur - clip.Dur) < 0.001) return;
                 clip.Dur = dur;
                 var w = Math.Max(MinClipWidth, clip.Dur * Pps);
@@ -1282,7 +1464,11 @@ namespace Novel.Views
                 resizing = false;
                 if (grip.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
                     grip.ReleasePointerCapture(e.Pointer);
-                if (resizeMoved) BuildTrack();
+                if (resizeMoved)
+                {
+                    clip.Dur = Math.Clamp(Snap(clip.Dur), 0.5, TrackSeconds - clip.Start);
+                    BuildTrack();
+                }
                 resizeMoved = false;
             }
             grip.PointerReleased += (_, e) => FinishResize(e);
@@ -1302,6 +1488,7 @@ namespace Novel.Views
                     new CtxItem("✏️ 编辑台词", () => _ = EditClipDialogAsync(clip), "双击"),
                     new CtxItem("⚙️ 在检查条中设置", () => SelectClip(lane, clip)),
                     new CtxItem("⏱ 延长 1 秒", () => ExtendClip(clip, 1)),
+                    new CtxItem("➕ 在其后插入片段", () => InsertClipAt(clip.Start + clip.Dur, lane), "30 秒"),
                     CtxItem.Line(),
                     new CtxItem("▶️ 从此处播放", () => PlayTrackFrom(clip.Start)),
                     CtxItem.Line(),
@@ -1354,6 +1541,13 @@ namespace Novel.Views
         /// </summary>
         private void OnTrackGridTapped(object sender, TappedRoutedEventArgs e)
         {
+            // 刚完成轨道头拖拽的短时内，不当作点击锁定（不会残留影响后续点击）
+            if (_laneDragEndTick > 0 && Environment.TickCount64 - _laneDragEndTick < 350)
+            {
+                _laneDragEndTick = 0;
+                e.Handled = true;
+                return;
+            }
             if (_panMode) return; // 抓手模式只用于平移，不改锁定
             if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
             var pos = e.GetPosition(TrackGrid);
@@ -1449,7 +1643,7 @@ namespace Novel.Views
             });
             var name = new TextBlock
             {
-                Text = $"事件轨道 · {count}",
+                Text = "事件轨道",
                 FontSize = 11.5,
                 FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                 Foreground = Res("WenshuAccentBrush"),
@@ -1457,7 +1651,9 @@ namespace Novel.Views
                 MaxWidth = 96,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            ToolTipService.SetToolTip(name, "本章所有事件标注统一放在这条轨道上");
+            // 名称就叫「事件轨道」；计数与操作说明收进 ToolTip，轨道头不再出现「伏笔标注」等别名
+            ToolTipService.SetToolTip(name,
+                $"本章共 {count} 条事件标注 · 拖圆点牵线到对话 · 拖动片段改时间 · 右缘 ⇔ 拉长 · 双击打开事件设计");
             title.Children.Add(name);
 
             var add = BuildMiniAddButton("添加事件标注");
@@ -1468,19 +1664,10 @@ namespace Novel.Views
 
             root.Children.Add(new TextBlock
             {
-                Text = "伏笔标注 · 拖圆点牵线到对话",
+                Text = "拖圆点牵线 · 右缘 ⇔ 拉长 · 双击设计",
                 FontSize = 10,
                 Foreground = Res("WenshuInkTertiaryBrush"),
                 Margin = new Thickness(0, 6, 0, 0),
-                TextWrapping = TextWrapping.Wrap,
-            });
-            root.Children.Add(new TextBlock
-            {
-                Text = "拖动片段改时间 · 右缘 ⇔ 拉长 · 双击打开事件设计",
-                FontSize = 9.5,
-                Opacity = 0.8,
-                Foreground = Res("WenshuInkTertiaryBrush"),
-                Margin = new Thickness(0, 3, 0, 0),
                 TextWrapping = TextWrapping.Wrap,
             });
             return root;
@@ -1595,10 +1782,25 @@ namespace Novel.Views
             // 不设 UIElement.Clip：box 是带 CornerRadius 的 Grid，矩形 Clip 会覆盖其
             // 圆角裁剪并把右侧描边一并裁掉，导致片段只显示左半边。改为让内容列可收缩，
             // 由 TextTrimming 自然截断，边框始终完整。
+            // 文案按 伏笔 / 氛围 / 概述 / 经过 / 结果 / 起因 / 类型 依次回退，尽量用真实
+            // 文案把块宽填满；原型在伏笔为空时不渲染该元素，这里同样不留下空白占位列。
+            var fore = new[] { evt.Foreshadow, evt.Mood, evt.Text, evt.Process, evt.Result, evt.Cause, evt.EType }
+                .FirstOrDefault(s => !string.IsNullOrWhiteSpace(s))?.Trim() ?? "";
+            // 标题为空时 DisplayTitle 取自概述前 14 字，裁掉重复前缀，避免标题与文案同句复读
+            var head = evt.DisplayTitle.TrimEnd('…');
+            if (head.Length > 0 && fore.StartsWith(head, StringComparison.Ordinal))
+                fore = fore[head.Length..].TrimStart('…', '，', '、', '。', '·', ' ').Trim();
+
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 时间
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 120 }); // 事件名
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }); // 伏笔
+            grid.ColumnDefinitions.Add(new ColumnDefinition                                  // 事件名
+            {
+                Width = fore.Length > 0 ? GridLength.Auto : new GridLength(1, GridUnitType.Star),
+            });
+            grid.ColumnDefinitions.Add(new ColumnDefinition                                  // 文案
+            {
+                Width = fore.Length > 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(0),
+            });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 拉伸把手
 
             var time = new TextBlock
@@ -1620,14 +1822,14 @@ namespace Novel.Views
                 FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                 Foreground = new SolidColorBrush(color),
                 VerticalAlignment = VerticalAlignment.Center,
-                MaxWidth = 120,
+                // 有文案时标题最多占一半、给文案留空间；无文案时标题可占满整块
+                MaxWidth = fore.Length > 0 ? Math.Max(72, width * 0.5) : width,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 0, 6, 0),
             };
             Grid.SetColumn(title, 1);
             grid.Children.Add(title);
 
-            var fore = evt.Foreshadow.Length > 0 ? evt.Foreshadow : evt.Mood;
             var note = new TextBlock
             {
                 Text = fore,
@@ -1635,6 +1837,8 @@ namespace Novel.Views
                 Opacity = 0.8,
                 Foreground = new SolidColorBrush(color),
                 VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap,
+                MaxLines = 2, // 40px 高的事件框内最多两行，配合省略号把剩余空间铺满
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 0, 6, 0),
             };
@@ -1686,7 +1890,7 @@ namespace Novel.Views
                 var dx = e.GetCurrentPoint(null).Position.X - resizeGrabX;
                 if (!resizeMoved && Math.Abs(dx) < 3) return;
                 resizeMoved = true;
-                var dur = Math.Clamp(Snap(resizeOriginDur + dx / Pps), 0.5, TrackSeconds - mark.Start);
+                var dur = Math.Clamp(resizeOriginDur + dx / Pps, 0.5, TrackSeconds - mark.Start);
                 if (Math.Abs(dur - mark.Dur) < 0.001) return;
                 mark.Dur = dur;
                 box.Width = Math.Max(MinEventWidth, mark.Dur * Pps);
@@ -1699,7 +1903,11 @@ namespace Novel.Views
                 resizing = false;
                 if (grip.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
                     grip.ReleasePointerCapture(e.Pointer);
-                if (resizeMoved) BuildTrack();
+                if (resizeMoved)
+                {
+                    mark.Dur = Math.Clamp(Snap(mark.Dur), 0.5, TrackSeconds - mark.Start);
+                    BuildTrack();
+                }
                 resizeMoved = false;
             }
             grip.PointerReleased += (_, e) => FinishResize(e);
@@ -2147,25 +2355,49 @@ namespace Novel.Views
             };
             _overlay = overlay;
 
-            // 场景起点竖线（虚线以短线段模拟，避免依赖 StrokeDashArray）
-            foreach (var mark in scenes)
+            // 10 秒一格的单位分割线：贯穿全画布，右侧尚未放置场景的空白区同样分格，
+            // 与标尺每 10 秒的主刻度对齐，让「场景以 10 秒为单位」看得见
+            var unitBrush = Res("WenshuStrokeStrongBrush");
+            for (var s = SceneUnitSeconds; s <= TrackSeconds; s += SceneUnitSeconds)
+            {
+                var x = s * Pps;
+                overlay.Children.Add(new Line
+                {
+                    X1 = x,
+                    X2 = x,
+                    Y1 = RulerHeight,
+                    Y2 = totalHeight,
+                    Stroke = unitBrush,
+                    StrokeThickness = 1,
+                    Opacity = 0.55,
+                    IsHitTestVisible = false,
+                });
+            }
+
+            // 场景区间的起点与右边界各一条彩色虚线（虚线以短线段模拟，避免依赖 StrokeDashArray）。
+            // 首尾相接时右边界恰是下一场景起点，按位置去重，避免两条不同色虚线叠成混色
+            var drawn = new HashSet<double>();
+            foreach (var mark in scenes.OrderBy(m => m.Start))
             {
                 var scene = ViewModel.Scenes.FirstOrDefault(s => s.Id == mark.RefId);
                 var color = HexColor(scene?.Color);
                 var brush = new SolidColorBrush(Color.FromArgb(120, color.R, color.G, color.B));
-                var x = mark.Start * Pps;
-                for (var y = RulerHeight; y < totalHeight; y += 12)
+                foreach (var x in new[] { mark.Start * Pps, (mark.Start + mark.Dur) * Pps })
                 {
-                    overlay.Children.Add(new Line
+                    if (x > TrackWidth || !drawn.Add(Math.Round(x, 1))) continue;
+                    for (var y = RulerHeight; y < totalHeight; y += 12)
                     {
-                        X1 = x,
-                        X2 = x,
-                        Y1 = y,
-                        Y2 = Math.Min(y + 7, totalHeight),
-                        Stroke = brush,
-                        StrokeThickness = 1.5,
-                        IsHitTestVisible = false,
-                    });
+                        overlay.Children.Add(new Line
+                        {
+                            X1 = x,
+                            X2 = x,
+                            Y1 = y,
+                            Y2 = Math.Min(y + 7, totalHeight),
+                            Stroke = brush,
+                            StrokeThickness = 1.5,
+                            IsHitTestVisible = false,
+                        });
+                    }
                 }
             }
 
@@ -2223,8 +2455,8 @@ namespace Novel.Views
             };
             _playheadHit.PointerPressed += OnPlayheadPressed;
             _playheadHit.PointerMoved += OnPlayheadMoved;
-            _playheadHit.PointerReleased += ReleasePointer;
-            _playheadHit.PointerCanceled += ReleasePointer;
+            _playheadHit.PointerReleased += OnPlayheadReleased;
+            _playheadHit.PointerCanceled += OnPlayheadReleased;
             // 14px 命中层盖在场景带上，转发右键以免这一小段无法添加场景
             _playheadHit.RightTapped += (_, e) =>
             {
@@ -2625,7 +2857,7 @@ namespace Novel.Views
             {
                 RefId = sceneId,
                 Start = ClampTime(at ?? _playheadTime),
-                Dur = 6,
+                Dur = SceneUnitSeconds,
             });
             ViewModel.SaveStatus = "未保存";
             BuildTrack();
@@ -2834,27 +3066,6 @@ namespace Novel.Views
             BuildTrack();
         }
 
-        private void OnTitleCommitted(object sender, RoutedEventArgs e)
-        {
-            var chapter = ViewModel.CurrentChapter;
-            if (chapter is null) return;
-            var title = TitleBox.Text.Trim();
-            if (title.Length == 0 || title == chapter.Title) return;
-            chapter.Title = title;
-            ViewModel.RebuildTree();
-            ViewModel.RefreshCounts();
-            ViewModel.NotifyBreadcrumbChanged();
-            ViewModel.SaveStatus = "未保存";
-        }
-
-        private void OnTitleKeyDown(object sender, KeyRoutedEventArgs e)
-        {
-            if (e.Key == Windows.System.VirtualKey.Enter)
-            {
-                OnTitleCommitted(sender, e);
-            }
-        }
-
         private static Color HexColor(string? hex)
         {
             try
@@ -2943,7 +3154,8 @@ namespace Novel.Views
                 var dx = e.GetCurrentPoint(null).Position.X - grabX;
                 if (!moved && Math.Abs(dx) < DragThreshold) return;
                 moved = true;
-                var start = Math.Clamp(Snap(originStart + dx / pps()),
+                // 拖动过程连续跟手，不吸附；松手后再对齐到刻度
+                var start = Math.Clamp(originStart + dx / pps(),
                     0, Math.Max(0, trackSeconds - getDur()));
                 if (Math.Abs(start - getStart()) < 0.001) return;
                 setStart(start);
@@ -2958,7 +3170,14 @@ namespace Novel.Views
                 pressed = false;
                 if (element.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
                     element.ReleasePointerCapture(e.Pointer);
-                if (moved) onCompleted();
+                if (moved)
+                {
+                    // 松手吸附到 0.5 秒刻度：既跟手，又保持自动跟时间轴对齐
+                    var snapped = Math.Clamp(Snap(getStart()),
+                        0, Math.Max(0, trackSeconds - getDur()));
+                    setStart(snapped);
+                    onCompleted();
+                }
                 moved = false;
             }
 

@@ -24,17 +24,6 @@
             <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
         </Style>
 
-        <!-- 原型 .track-page .chapter-title：无边框的衬线大标题 -->
-        <Style x:Key="TrackTitleBox" TargetType="TextBox">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0,2,0,2" />
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="FontSize" Value="19" />
-            <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="FontFamily" Value="{StaticResource WenshuDisplayFont}" />
-            <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
-        </Style>
     </Page.Resources>
 
     <Grid RowSpacing="8" Margin="16,12,16,14">
@@ -43,54 +32,31 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- 顶部：面包屑 + 章节标题 / 右侧工具条 -->
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Spacing="2" VerticalAlignment="Bottom">
-                <TextBlock
-                    FontSize="11.5"
-                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
-                    Text="{x:Bind ViewModel.BreadcrumbText, Mode=OneWay}" />
-                <TextBox
-                    x:Name="TitleBox"
-                    MaxWidth="420"
-                    MinWidth="240"
-                    HorizontalAlignment="Left"
-                    Style="{StaticResource TrackTitleBox}"
-                    LostFocus="OnTitleCommitted"
-                    KeyDown="OnTitleKeyDown" />
-            </StackPanel>
-
-            <StackPanel
-                Grid.Column="1"
-                Orientation="Horizontal"
-                Spacing="5"
-                VerticalAlignment="Bottom">
-                <ToggleButton
-                    x:Name="PanModeBtn"
-                    Checked="OnPanModeChanged"
-                    Unchecked="OnPanModeChanged"
-                    Content="✋ 抓手"
-                    MinHeight="28"
-                    MinWidth="0"
-                    Padding="9,4"
-                    FontSize="11.5"
-                    CornerRadius="8"
-                    FontFamily="{StaticResource WenshuUiFont}"
-                    ToolTipService.ToolTip="切换操作模式：开启后，在下方轨道空白处按住鼠标可左右拖动时间轴" />
-                <Button
-                    x:Name="PlayBtn"
-                    Click="OnPlayTrackTts"
-                    Content="▶ 播放"
-                    Foreground="{ThemeResource WenshuAccentBrush}"
-                    Style="{StaticResource TrackToolBtn}" />
-                <Button Click="OnStopTts" Content="■" Style="{StaticResource TrackToolBtn}" />
-            </StackPanel>
-        </Grid>
+        <!-- 顶部：右侧工具条（书名 / 卷 / 章由窗口标题栏显示） -->
+        <StackPanel
+            HorizontalAlignment="Right"
+            Orientation="Horizontal"
+            Spacing="5">
+            <ToggleButton
+                x:Name="PanModeBtn"
+                Checked="OnPanModeChanged"
+                Unchecked="OnPanModeChanged"
+                Content="✋ 抓手"
+                MinHeight="28"
+                MinWidth="0"
+                Padding="9,4"
+                FontSize="11.5"
+                CornerRadius="8"
+                FontFamily="{StaticResource WenshuUiFont}"
+                ToolTipService.ToolTip="切换操作模式：开启后，在下方轨道空白处按住鼠标可左右拖动时间轴" />
+            <Button
+                x:Name="PlayBtn"
+                Click="OnPlayTrackTts"
+                Content="▶ 播放"
+                Foreground="{ThemeResource WenshuAccentBrush}"
+                Style="{StaticResource TrackToolBtn}" />
+            <Button Click="OnStopTts" Content="■" Style="{StaticResource TrackToolBtn}" />
+        </StackPanel>
 
         <!-- 轨道画布 -->
         <Border
@@ -106,7 +72,11 @@
                 HorizontalScrollMode="Enabled"
                 VerticalScrollBarVisibility="Auto"
                 VerticalScrollMode="Enabled">
-                <Grid x:Name="TrackGrid" HorizontalAlignment="Left" Tapped="OnTrackGridTapped" />
+                <Grid
+                    x:Name="TrackGrid"
+                    HorizontalAlignment="Left"
+                    RightTapped="OnTrackGridRightTapped"
+                    Tapped="OnTrackGridTapped" />
             </ScrollViewer>
         </Border>
     </Grid>

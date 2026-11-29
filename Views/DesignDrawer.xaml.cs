@@ -168,6 +168,7 @@ public sealed partial class DesignDrawer : UserControl
         _eventDraft = s.EventIds.ToList();
 
         Host.Children.Add(Section(1, "基本信息"));
+        AddField("number", "场景编号", s.Number);
         AddField("name", "场景名称", s.Name);
         AddCombo("stype", "场景类型", Scene.STypes, s.SType);
         AddField("emoji", "场景图标（emoji）", s.Emoji, "🏚");
@@ -270,6 +271,7 @@ public sealed partial class DesignDrawer : UserControl
 
     private void SaveScene(Scene s)
     {
+        s.Number = Text("number");
         s.Name = Text("name");
         s.SType = Combo("stype");
         s.Emoji = Text("emoji");

@@ -201,8 +201,8 @@ namespace Novel.Services
                 },
                 Scenes =
                 {
-                    new TrackMark { RefId = clockScene.Id, Start = 0, Dur = 7 },
-                    new TrackMark { RefId = wastelandScene.Id, Start = 14, Dur = 7 },
+                    new TrackMark { RefId = clockScene.Id, Start = 0, Dur = 10 },
+                    new TrackMark { RefId = wastelandScene.Id, Start = 10, Dur = 10 },
                 },
             };
             c2.Track = new ChapterTrack
@@ -220,7 +220,7 @@ namespace Novel.Services
                         Clips = { new TrackClip { Start = 8, Dur = 4, Type = "对话", Label = "对话", Text = "不是陨石。" } },
                     },
                 },
-                Scenes = { new TrackMark { RefId = stationScene.Id, Start = 0, Dur = 8 } },
+                Scenes = { new TrackMark { RefId = stationScene.Id, Start = 0, Dur = 10 } },
             };
 
             return new NovelProject

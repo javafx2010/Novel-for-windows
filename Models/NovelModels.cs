@@ -283,6 +283,9 @@ namespace Novel.Models
     {
         public Guid Id { get; set; } = Guid.NewGuid();
 
+        /// <summary>场景编号（创建时按项目内最大号自动生成，格式 S001）。</summary>
+        [ObservableProperty] private string _number = "";
+
         [ObservableProperty] private string _name = "新场景";
         [ObservableProperty] private string _sType = "内景";
         [ObservableProperty] private string _emoji = "";
