@@ -162,17 +162,22 @@ namespace Novel.Services
 
         // ———————————————————— 合成 ————————————————————
 
-        /// <summary>合成一段 16 拍循环（每拍一个和弦步进）并写入 WAV 文件。</summary>
-        private static void SynthToFile(BgmTrack track, string file)
+        /// <summary>BGM 与语音导出共用的采样率。</summary>
+        public const int SampleRate = 44100;
+
+        /// <summary>
+        /// 合成一段 16 拍循环 PCM（44.1kHz / mono / 16bit）：
+        /// 播放时写入 WAV，语音导出时直接按场景时间轴叠加混音。
+        /// </summary>
+        public static short[] RenderPcm(BgmTrack track)
         {
-            const int sampleRate = 44100;
-            var beatSamples = (int)(sampleRate * track.Beat);
+            var beatSamples = (int)(SampleRate * track.Beat);
             var steps = track.Chords.Length * 4;
             var totalSamples = beatSamples * steps;
-            var data = new byte[totalSamples * 2];
+            var pcm = new short[totalSamples];
 
-            var attack = (int)(sampleRate * 0.02);
-            var release = (int)(sampleRate * Math.Min(0.25, track.Beat * 0.5));
+            var attack = (int)(SampleRate * 0.02);
+            var release = (int)(SampleRate * Math.Min(0.25, track.Beat * 0.5));
 
             for (var step = 0; step < steps; step++)
             {
@@ -180,7 +185,7 @@ namespace Novel.Services
                 var offset = step * beatSamples;
                 for (var i = 0; i < beatSamples && offset + i < totalSamples; i++)
                 {
-                    var t = (double)i / sampleRate;
+                    var t = (double)i / SampleRate;
                     var envelope = i < attack ? i / (double)attack
                         : i > beatSamples - release ? (beatSamples - i) / (double)release
                         : 1.0;
@@ -193,15 +198,25 @@ namespace Novel.Services
                     }
                     sample /= chord.Length;
 
-                    var value = (short)Math.Clamp(sample * envelope * 32767, short.MinValue, short.MaxValue);
-                    var pos = (offset + i) * 2;
-                    data[pos] = (byte)(value & 0xFF);
-                    data[pos + 1] = (byte)((value >> 8) & 0xFF);
+                    pcm[offset + i] = (short)Math.Clamp(sample * envelope * 32767, short.MinValue, short.MaxValue);
                 }
+            }
+            return pcm;
+        }
+
+        /// <summary>合成一段 16 拍循环并写入 WAV 文件（播放用）。</summary>
+        private static void SynthToFile(BgmTrack track, string file)
+        {
+            var pcm = RenderPcm(track);
+            var data = new byte[pcm.Length * 2];
+            for (var i = 0; i < pcm.Length; i++)
+            {
+                data[i * 2] = (byte)(pcm[i] & 0xFF);
+                data[i * 2 + 1] = (byte)((pcm[i] >> 8) & 0xFF);
             }
 
             using var stream = File.Create(file);
-            WriteWavHeader(stream, totalSamples, sampleRate);
+            WriteWavHeader(stream, pcm.Length, SampleRate);
             stream.Write(data, 0, data.Length);
         }
 

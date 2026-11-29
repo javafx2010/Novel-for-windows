@@ -63,6 +63,9 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="*" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="*" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools.WinApp" Version="*" />
+    <!-- 语音导出：解码 edge-tts 生成的 MP3 片段以与场景 BGM 混音 -->
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <TrimmerRootAssembly Include="NAudio" />
   </ItemGroup>
 
   <!--

@@ -250,7 +250,21 @@ namespace Novel.Services
         private async Task<bool> SynthSegmentAsync(int index, CancellationToken ct)
         {
             if (index >= _total || _readyFiles.ContainsKey(index)) return true;
-            var (exe, prefix) = _command!.Value;
+            var audioFile = Path.Combine(WorkDir, $"seg_{Guid.NewGuid():N}.mp3");
+            var ok = await SynthToFileAsync(_segments[index].Text, _segments[index].Voice, audioFile, ct);
+            if (ok) _readyFiles[index] = audioFile;
+            return ok;
+        }
+
+        /// <summary>
+        /// 把一句话合成为 MP3 文件（朗读与「导出语音文件」共用）；成功返回 true。
+        /// 自动探测 edge-tts 命令；生成文件的目录由调用方负责创建与清理。
+        /// </summary>
+        public async Task<bool> SynthToFileAsync(string text, string voice, string outputPath, CancellationToken ct)
+        {
+            _command ??= await DetectCommandAsync();
+            if (_command is null) return false;
+            var (exe, prefix) = _command.Value;
             var rateArg = Rate switch
             {
                 <= 0.6 => "-50%",
@@ -262,11 +276,11 @@ namespace Novel.Services
             };
 
             var textFile = Path.Combine(WorkDir, $"txt_{Guid.NewGuid():N}.txt");
-            var audioFile = Path.Combine(WorkDir, $"seg_{Guid.NewGuid():N}.mp3");
             try
             {
                 Directory.CreateDirectory(WorkDir);
-                await File.WriteAllTextAsync(textFile, _segments[index].Text, new UTF8Encoding(true), ct);
+                Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+                await File.WriteAllTextAsync(textFile, text, new UTF8Encoding(true), ct);
 
                 var psi = new ProcessStartInfo
                 {
@@ -278,12 +292,12 @@ namespace Novel.Services
                 };
                 foreach (var a in prefix) psi.ArgumentList.Add(a);
                 psi.ArgumentList.Add("--voice");
-                psi.ArgumentList.Add(_segments[index].Voice);
+                psi.ArgumentList.Add(voice);
                 psi.ArgumentList.Add($"--rate={rateArg}");
                 psi.ArgumentList.Add("--file");
                 psi.ArgumentList.Add(textFile);
                 psi.ArgumentList.Add("--write-media");
-                psi.ArgumentList.Add(audioFile);
+                psi.ArgumentList.Add(outputPath);
 
                 using var process = Process.Start(psi);
                 if (process is null) return false;
@@ -299,19 +313,18 @@ namespace Novel.Services
                 catch (OperationCanceledException)
                 {
                     try { process.Kill(true); } catch { }
-                    Log($"synth {index}: timeout / canceled");
+                    Log("synth: timeout / canceled");
                     throw;
                 }
                 var stderr = (await errTask).Trim();
                 _ = await outTask;
 
-                if (process.ExitCode == 0 && File.Exists(audioFile) && new FileInfo(audioFile).Length > 100)
+                if (process.ExitCode == 0 && File.Exists(outputPath) && new FileInfo(outputPath).Length > 100)
                 {
-                    Log($"synth {index}: ok {new FileInfo(audioFile).Length} bytes");
-                    _readyFiles[index] = audioFile;
+                    Log($"synth: ok {new FileInfo(outputPath).Length} bytes");
                     return true;
                 }
-                Log($"synth {index}: fail exit={process.ExitCode} err=[{OneLine(stderr)}]");
+                Log($"synth: fail exit={process.ExitCode} err=[{OneLine(stderr)}]");
                 return false;
             }
             catch (OperationCanceledException)
@@ -320,7 +333,7 @@ namespace Novel.Services
             }
             catch (Exception ex)
             {
-                Log($"synth {index}: {ex.GetType().Name}: {ex.Message}");
+                Log($"synth: {ex.GetType().Name}: {ex.Message}");
                 return false;
             }
             finally

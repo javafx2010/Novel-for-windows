@@ -517,6 +517,143 @@ namespace Novel
         private void OnExport(object sender, RoutedEventArgs e) =>
             ViewModel.ExportCommand.Execute(null);
 
+        // ———— 导出语音文件 ————
+
+        /// <summary>
+        /// 选择范围（当前章节 / 当前卷 / 全部），按角色配音并混入场景 BGM，输出单个 WAV。
+        /// </summary>
+        private async void OnExportAudio(object sender, RoutedEventArgs e)
+        {
+            var chapterRadio = new RadioButton { Content = "当前章节", IsChecked = true, GroupName = "AudioScope" };
+            var volumeRadio = new RadioButton { Content = "当前卷", GroupName = "AudioScope" };
+            var bookRadio = new RadioButton { Content = "全部", GroupName = "AudioScope" };
+            var chapterName = ViewModel.CurrentChapter?.Title ?? "未选择";
+            var intro = new TextBlock
+            {
+                FontSize = 12.5,
+                LineHeight = 20,
+                TextWrapping = TextWrapping.Wrap,
+                Text = $"当前章节：{chapterName}\n\n" +
+                       "按轨道泳道的角色音色逐段配音（未编排台词的章节按正文旁白朗读），" +
+                       "并把场景中配置的 BGM 按时间轴混入。\n\n" +
+                       "输出：单个 WAV 文件。需要已安装 edge-tts 且可联网，范围越大耗时越长。",
+            };
+            var rangeDialog = new ContentDialog
+            {
+                Title = "导出语音文件",
+                PrimaryButtonText = "选择保存位置并导出",
+                CloseButtonText = "取消",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new StackPanel
+                {
+                    Width = 420,
+                    Spacing = 12,
+                    Children =
+                    {
+                        intro,
+                        new StackPanel { Spacing = 6, Children = { chapterRadio, volumeRadio, bookRadio } },
+                    },
+                },
+            };
+            if (await rangeDialog.ShowAsync() != ContentDialogResult.Primary) return;
+
+            var scope = bookRadio.IsChecked == true ? AudioExportService.Scope.Book
+                : volumeRadio.IsChecked == true ? AudioExportService.Scope.Volume
+                : AudioExportService.Scope.Chapter;
+            if (scope != AudioExportService.Scope.Book && ViewModel.CurrentChapter is null)
+            {
+                await ShowExportMessageAsync("请先选择一个章节，或选择「全部」范围。");
+                return;
+            }
+
+            var invalid = Path.GetInvalidFileNameChars();
+            var safe = string.IsNullOrWhiteSpace(ViewModel.Project.Title)
+                ? "未命名小说"
+                : string.Join('_', ViewModel.Project.Title.Split(invalid, StringSplitOptions.RemoveEmptyEntries));
+            var picker = new Windows.Storage.Pickers.FileSavePicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, App.WindowHandle);
+            picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
+            picker.SuggestedFileName = safe + "-语音";
+            picker.FileTypeChoices.Add("WAV 语音文件", new List<string> { ".wav" });
+            var file = await picker.PickSaveFileAsync();
+            if (file is null) return;
+
+            var status = new TextBlock { Text = "正在准备…", TextWrapping = TextWrapping.Wrap };
+            var bar = new ProgressBar { IsIndeterminate = true, Minimum = 0, Maximum = 100 };
+            var cancelButton = new Button { Content = "取消导出", HorizontalAlignment = HorizontalAlignment.Center };
+            var progressDialog = new ContentDialog
+            {
+                Title = "正在导出语音文件",
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new StackPanel
+                {
+                    Width = 400,
+                    Spacing = 12,
+                    Children = { status, bar, cancelButton },
+                },
+            };
+            using var cts = new CancellationTokenSource();
+            var finished = false;
+            cancelButton.Click += (_, _) =>
+            {
+                if (finished) progressDialog.Hide();
+                else cts.Cancel();
+            };
+            var progress = new Progress<AudioExportService.Progress>(p =>
+            {
+                status.Text = p.Message;
+                if (p.Total > 0)
+                {
+                    bar.IsIndeterminate = false;
+                    bar.Maximum = p.Total;
+                    bar.Value = p.Done;
+                }
+            });
+
+            _ = progressDialog.ShowAsync();
+            try
+            {
+                var result = await AudioExportService.ExportAsync(
+                    new AudioExportService.Options(
+                        file.Path, scope, ViewModel.Project,
+                        ViewModel.Volumes.ToList(), ViewModel.Characters.ToList(),
+                        ViewModel.CurrentChapter),
+                    progress, cts.Token);
+                ViewModel.SaveStatus = result;
+                Finish($"✓ {result}\n\n文件：{file.Path}");
+            }
+            catch (OperationCanceledException)
+            {
+                Finish("导出已取消，未生成语音文件。");
+            }
+            catch (Exception ex)
+            {
+                ViewModel.SaveStatus = "语音导出失败";
+                Finish("导出失败：" + ex.Message);
+            }
+
+            void Finish(string message)
+            {
+                finished = true;
+                status.Text = message;
+                bar.IsIndeterminate = false;
+                bar.Value = bar.Maximum;
+                cancelButton.Content = "关闭";
+            }
+        }
+
+        private static async Task ShowExportMessageAsync(string message)
+        {
+            await new ContentDialog
+            {
+                Title = "导出语音文件",
+                CloseButtonText = "关闭",
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = message },
+            }.ShowAsync();
+        }
+
         // ———— 夜间模式 ————
 
         private void OnToggleTheme(object sender, RoutedEventArgs e)

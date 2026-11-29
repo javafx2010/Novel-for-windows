@@ -144,6 +144,11 @@
                                     <FontIcon Glyph="&#xE898;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <MenuFlyoutItem Click="OnExportAudio" Text="导出语音文件（配音 + 场景 BGM）…">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE720;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
