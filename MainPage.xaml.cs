@@ -46,6 +46,45 @@ namespace Novel
 
         public void ShowDesignDrawer(object item) => Drawer.Show(item);
 
+        // ———— 左右侧栏收起 / 展开（菜单栏图标按钮控制） ————
+
+        private const double LeftPanelWidth = 250;
+        private const double RightPanelWidth = 280;
+        private bool _leftPanelCollapsed;
+        private bool _rightPanelCollapsed;
+
+        private void OnLeftPanelToggle(object sender, RoutedEventArgs e)
+        {
+            _leftPanelCollapsed = !_leftPanelCollapsed;
+            SetLeftPanelCollapsed(_leftPanelCollapsed);
+            LeftSidebarIcon.Glyph = _leftPanelCollapsed ? "\uE76C" : "\uE76B";
+            ToolTipService.SetToolTip(LeftSidebarBtn,
+                _leftPanelCollapsed ? "展开左侧章节目录" : "收起左侧章节目录");
+        }
+
+        private void OnRightPanelToggle(object sender, RoutedEventArgs e)
+        {
+            _rightPanelCollapsed = !_rightPanelCollapsed;
+            SetRightPanelCollapsed(_rightPanelCollapsed);
+            RightSidebarIcon.Glyph = _rightPanelCollapsed ? "\uE76B" : "\uE76C";
+            ToolTipService.SetToolTip(RightSidebarBtn,
+                _rightPanelCollapsed ? "展开右侧人物池与本章信息" : "收起右侧人物池与本章信息");
+        }
+
+        /// <summary>收起 / 展开左侧章节目录。</summary>
+        public void SetLeftPanelCollapsed(bool collapsed)
+        {
+            LeftColumn.Width = collapsed ? new GridLength(0) : new GridLength(LeftPanelWidth);
+            LeftPanel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        /// <summary>收起 / 展开右侧人物池与本章信息栏。</summary>
+        public void SetRightPanelCollapsed(bool collapsed)
+        {
+            RightColumn.Width = collapsed ? new GridLength(0) : new GridLength(RightPanelWidth);
+            RightPanel.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         public void ShowAssociation(object item)
         {
             switch (item)
@@ -535,12 +574,6 @@ namespace Novel
         /// </summary>
         private async void OnExportAudio(object sender, RoutedEventArgs e)
         {
-            if (ViewModel.IsAudioExporting)
-            {
-                await ShowExportMessageAsync("已有语音导出任务在后台进行，可点击轨道工具条上的进度按钮查看。");
-                return;
-            }
-
             var chapterRadio = new RadioButton { Content = "当前章节", IsChecked = true, GroupName = "AudioScope" };
             var volumeRadio = new RadioButton { Content = "当前卷", GroupName = "AudioScope" };
             var bookRadio = new RadioButton { Content = "全部", GroupName = "AudioScope" };
@@ -578,6 +611,27 @@ namespace Novel
             var scope = bookRadio.IsChecked == true ? AudioExportService.Scope.Book
                 : volumeRadio.IsChecked == true ? AudioExportService.Scope.Volume
                 : AudioExportService.Scope.Chapter;
+            await ExportAudioAsync(scope);
+        }
+
+        /// <summary>轨道工具条「导出本章语音」：跳过范围选择，固定当前章节，仍让用户选保存位置。</summary>
+        public async Task ExportChapterAudioAsync()
+        {
+            if (ViewModel.CurrentChapter is null)
+            {
+                await ShowExportMessageAsync("请先在左侧选择一个章节，再导出本章语音。");
+                return;
+            }
+            await ExportAudioAsync(AudioExportService.Scope.Chapter);
+        }
+
+        private async Task ExportAudioAsync(AudioExportService.Scope scope)
+        {
+            if (ViewModel.IsAudioExporting)
+            {
+                await ShowExportMessageAsync("已有语音导出任务在后台进行，可点击轨道工具条上的进度按钮查看。");
+                return;
+            }
             if (scope != AudioExportService.Scope.Book && ViewModel.CurrentChapter is null)
             {
                 await ShowExportMessageAsync("请先选择一个章节，或选择「全部」范围。");

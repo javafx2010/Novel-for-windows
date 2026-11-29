@@ -40,15 +40,14 @@
             HorizontalAlignment="Right"
             Orientation="Horizontal"
             Spacing="5">
-            <!-- 后台语音导出进度入口：导出期间显示，点击调出进度框 -->
+            <!-- 合并按钮：空闲 = 导出本章语音；导出中 / 结束 = 进度与结果入口 -->
             <Button
                 x:Name="AudioExportBtn"
                 Click="OnAudioExportBtnClick"
                 Content="{x:Bind ViewModel.AudioExportButtonText, Mode=OneWay}"
                 Foreground="{ThemeResource WenshuAccentBrush}"
                 Style="{StaticResource TrackToolBtn}"
-                ToolTipService.ToolTip="点击查看语音导出进度"
-                Visibility="{x:Bind ViewModel.AudioExportButtonVisible, Mode=OneWay, Converter={StaticResource BoolToVis}}" />
+                ToolTipService.ToolTip="{x:Bind ViewModel.AudioExportButtonTip, Mode=OneWay}" />
             <ToggleButton
                 x:Name="PanModeBtn"
                 Checked="OnPanModeChanged"

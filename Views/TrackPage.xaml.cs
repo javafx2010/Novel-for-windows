@@ -84,11 +84,21 @@ namespace Novel.Views
         private double Pps => BasePps * _zoomLevel;
         private double TrackWidth => TrackSeconds * Pps;
 
+        /// <summary>画布列宽：时间轴宽度与视口宽取大者。短时间轴工程（如只有几秒的章节）也铺满整个视口。</summary>
+        private double BoardTrackWidth => Math.Max(TrackWidth, TrackScroll.ViewportWidth - HeaderWidth);
+
+        /// <summary>网格线 / 标尺绘制范围（秒）：随画布列宽延伸，时间轴之外的空白区同样有刻度。</summary>
+        private double BoardSeconds => BoardTrackWidth / Pps;
+
         private static double Snap(double seconds) => Math.Round(seconds * 2, MidpointRounding.AwayFromZero) / 2;
 
         // 检查条：当前选中片段（点击片段选中）
         private TrackClip? _selectedClip;
         private TrackLane? _selectedLane;
+
+        /// <summary>网格线独立层登记（层画布, 行高）：画布列宽变化后整体重绘。</summary>
+        private readonly List<(Canvas Layer, double Height)> _gridLayers = new();
+        private CursorCanvas? _rulerCanvas;
 
         // 轨道锁定：点击已有角色的轨道后，人物池只允许该人物；保存轨道头引用以便局部刷新高亮
         private readonly Dictionary<TrackLane, Border> _laneHeads = new();
@@ -181,7 +191,11 @@ namespace Novel.Views
             TrackGrid.Drop += OnBoardDrop;
         }
 
-        private void OnBoardSizeChanged(object sender, SizeChangedEventArgs e) => AdjustBoardHeight();
+        private void OnBoardSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            AdjustBoardHeight();
+            AdjustBoardWidth();
+        }
 
         private void AdjustBoardHeight()
         {
@@ -197,6 +211,19 @@ namespace Novel.Views
             if (_playhead is not null) _playhead.Height = target;
             if (_playheadHit is not null) _playheadHit.Height = target;
             if (_panLayer is not null) _panLayer.Height = target;
+        }
+
+        /// <summary>时间轴比视口窄时画布列也要铺满视口，避免右侧一大片空白（如只有几秒的章节）。</summary>
+        private void AdjustBoardWidth()
+        {
+            if (TrackGrid.ColumnDefinitions.Count < 2 || TrackScroll.ViewportWidth <= 0) return;
+            var target = HeaderWidth + BoardTrackWidth;
+            if (Math.Abs(TrackGrid.Width - target) < 4) return;
+            TrackGrid.Width = target;
+            TrackGrid.ColumnDefinitions[1].Width = new GridLength(BoardTrackWidth);
+            // 画布列变宽后整体重建，网格线 / 标尺 / 覆盖层随之铺满新宽度。
+            // 只有短时间轴章节才会走到这里（长时间轴 target 恒等于原宽），重建开销可忽略。
+            BuildTrack();
         }
 
         protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
@@ -222,7 +249,7 @@ namespace Novel.Views
             base.OnNavigatedFrom(e);
         }
 
-        // ———— 后台语音导出：进度按钮 / 进度框 / 当前章节编辑锁 ————
+        // ———— 后台语音导出：合并按钮 / 进度框 / 当前章节编辑锁 ————
 
         private ContentDialog? _exportDialog;
 
@@ -231,17 +258,22 @@ namespace Novel.Views
             if (e.PropertyName == nameof(MainViewModel.IsChapterExportLocked)) ApplyExportLock();
         }
 
-        /// <summary>只锁定本次导出覆盖的章节：轨道画布不可点选 / 拖动，播放与抓手禁用；滚动条仍可查看。</summary>
-        private void ApplyExportLock()
+        /// <summary>
+        /// 合并后的导出按钮：当前章节有导出状态（进行中 / 结果）时点击调出进度框，
+        /// 否则直接后台导出本章语音。
+        /// </summary>
+        private async void OnAudioExportBtnClick(object sender, RoutedEventArgs e)
         {
-            var locked = ViewModel.IsChapterExportLocked;
-            TrackGrid.IsHitTestVisible = !locked;
-            PlayBtn.IsEnabled = !locked;
-            PanModeBtn.IsEnabled = !locked;
+            if ((ViewModel.IsAudioExporting || ViewModel.HasAudioExportResult) && ViewModel.IsChapterInAudioExport)
+            {
+                await ShowAudioExportDialogAsync();
+                return;
+            }
+            if (Services.UiShell.Main is { } main) _ = main.ExportChapterAudioAsync();
         }
 
-        /// <summary>点击顶部进度按钮：调出进度框；后台导出不因此中断。</summary>
-        private async void OnAudioExportBtnClick(object sender, RoutedEventArgs e)
+        /// <summary>进度框：状态 / 进度条 / 取消导出（结束后变为再导出）；后台导出不因此中断。</summary>
+        private async Task ShowAudioExportDialogAsync()
         {
             if (_exportDialog is not null) return;
 
@@ -260,13 +292,8 @@ namespace Novel.Views
             bar.SetBinding(ProgressBar.MaximumProperty, Bind(nameof(MainViewModel.AudioExportTotal)));
             bar.SetBinding(ProgressBar.ValueProperty, Bind(nameof(MainViewModel.AudioExportDone)));
 
-            var cancelButton = new Button
-            {
-                Content = "取消导出",
-                HorizontalAlignment = HorizontalAlignment.Center,
-            };
-            cancelButton.SetBinding(Control.IsEnabledProperty, Bind(nameof(MainViewModel.IsAudioExporting)));
-            cancelButton.Click += (_, _) => ViewModel.CancelAudioExport();
+            var actionButton = new Button { HorizontalAlignment = HorizontalAlignment.Center };
+            actionButton.SetBinding(ContentControl.ContentProperty, Bind(nameof(MainViewModel.AudioExportActionText)));
 
             var dialog = new ContentDialog
             {
@@ -277,12 +304,31 @@ namespace Novel.Views
                 {
                     Width = 400,
                     Spacing = 12,
-                    Children = { status, bar, cancelButton },
+                    Children = { status, bar, actionButton },
                 },
+            };
+            actionButton.Click += (_, _) =>
+            {
+                if (ViewModel.IsAudioExporting)
+                {
+                    ViewModel.CancelAudioExport();
+                    return;
+                }
+                dialog.Hide();
+                if (Services.UiShell.Main is { } main) _ = main.ExportChapterAudioAsync();
             };
             dialog.Closed += (_, _) => _exportDialog = null;
             _exportDialog = dialog;
             await dialog.ShowAsync();
+        }
+
+        /// <summary>只锁定本次导出覆盖的章节：轨道画布不可点选 / 拖动，播放与抓手禁用；滚动条仍可查看。</summary>
+        private void ApplyExportLock()
+        {
+            var locked = ViewModel.IsChapterExportLocked;
+            TrackGrid.IsHitTestVisible = !locked;
+            PlayBtn.IsEnabled = !locked;
+            PanModeBtn.IsEnabled = !locked;
         }
 
         /// <summary>切换章节后由外部调用（当前页缓存时不会重新导航）。</summary>
@@ -385,6 +431,8 @@ namespace Novel.Views
             _panLayer = null;
             _panning = false;
             _laneHeads.Clear();
+            _gridLayers.Clear();
+            _rulerCanvas = null;
 
             var chapter = ViewModel.CurrentChapter;
             if (chapter is null)
@@ -401,9 +449,9 @@ namespace Novel.Views
             var validScenes = track.Scenes
                 .Where(m => ViewModel.Scenes.Any(s => s.Id == m.RefId)).ToList();
 
-            TrackGrid.Width = HeaderWidth + TrackWidth;
+            TrackGrid.Width = HeaderWidth + BoardTrackWidth;
             TrackGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(HeaderWidth) });
-            TrackGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(TrackWidth) });
+            TrackGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(BoardTrackWidth) });
 
             var rows = new List<double> { RulerHeight, SceneLaneHeight };
             rows.AddRange(Enumerable.Repeat(LaneHeight, track.Lanes.Count));
@@ -682,13 +730,22 @@ namespace Novel.Views
             }
         }
 
-        /// <summary>时间网格线（每 5 秒一条，贯穿行高）。</summary>
-        private void AddGridLines(Canvas canvas, double height)
+        /// <summary>时间网格线（每 5 秒一条，贯穿行高）。画在宿主内的独立层上，画布变宽后可整体重绘。</summary>
+        private void AddGridLines(Canvas host, double height)
         {
+            var layer = new Canvas { IsHitTestVisible = false };
+            host.Children.Add(layer);
+            _gridLayers.Add((layer, height));
+            PaintGridLines(layer, height);
+        }
+
+        private void PaintGridLines(Canvas layer, double height)
+        {
+            layer.Children.Clear();
             var brush = Res("WenshuStrokeBrush");
-            for (var s = 0; s <= TrackSeconds; s += 5)
+            for (var s = 0; s <= BoardSeconds; s += 5)
             {
-                canvas.Children.Add(new Line
+                layer.Children.Add(new Line
                 {
                     X1 = s * Pps,
                     X2 = s * Pps,
@@ -708,15 +765,30 @@ namespace Novel.Views
         {
             var canvas = new CursorCanvas
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = RulerHeight,
                 Background = Res("WenshuPaneBrush"),
                 PointerCursor = HandCursor,
             };
-            for (var s = 0; s <= TrackSeconds; s += 5)
+            _rulerCanvas = canvas;
+            PaintRuler();
+            // 点击 / 拖动标尺定位播放头
+            canvas.PointerPressed += OnRulerPressed;
+            canvas.PointerMoved += OnRulerMoved;
+            canvas.PointerReleased += OnRulerReleased;
+            canvas.PointerCanceled += OnRulerReleased;
+            AddRightCell(row, canvas);
+        }
+
+        /// <summary>标尺刻度与时间标签，画满整个画布列宽。</summary>
+        private void PaintRuler()
+        {
+            if (_rulerCanvas is null) return;
+            _rulerCanvas.Children.Clear();
+            for (var s = 0; s <= BoardSeconds; s += 5)
             {
                 var major = s % 10 == 0;
-                canvas.Children.Add(new Line
+                _rulerCanvas.Children.Add(new Line
                 {
                     X1 = s * Pps,
                     X2 = s * Pps,
@@ -736,15 +808,9 @@ namespace Novel.Views
                     };
                     Canvas.SetLeft(label, s * Pps + 4);
                     Canvas.SetTop(label, 7);
-                    canvas.Children.Add(label);
+                    _rulerCanvas.Children.Add(label);
                 }
             }
-            // 点击 / 拖动标尺定位播放头
-            canvas.PointerPressed += OnRulerPressed;
-            canvas.PointerMoved += OnRulerMoved;
-            canvas.PointerReleased += OnRulerReleased;
-            canvas.PointerCanceled += OnRulerReleased;
-            AddRightCell(row, canvas);
         }
 
         private void OnRulerPressed(object sender, PointerRoutedEventArgs e)
@@ -976,7 +1042,7 @@ namespace Novel.Views
 
         private void BuildSceneLane(int row, List<TrackMark> marks)
         {
-            var canvas = new Canvas { Width = TrackWidth, Height = SceneLaneHeight };
+            var canvas = new Canvas { Width = BoardTrackWidth, Height = SceneLaneHeight };
             AddGridLines(canvas, SceneLaneHeight);
 
             if (marks.Count == 0)
@@ -1160,7 +1226,7 @@ namespace Novel.Views
 
             var cell = new Border
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = SceneLaneHeight,
                 Background = Res("WenshuAccentSoftBrush"),
                 BorderBrush = Res("WenshuAccentBrush"),
@@ -1629,7 +1695,7 @@ namespace Novel.Views
         {
             var canvas = new Canvas
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = LaneHeight,
                 Background = new SolidColorBrush(GColors.Transparent),
             };
@@ -1658,7 +1724,7 @@ namespace Novel.Views
 
             var cell = new Border
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = LaneHeight,
                 BorderBrush = Res("WenshuStrokeBrush"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
@@ -2086,7 +2152,7 @@ namespace Novel.Views
         {
             var canvas = new Canvas
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = height,
                 Background = new SolidColorBrush(GColors.Transparent),
             };
@@ -2145,7 +2211,10 @@ namespace Novel.Views
             void RepaintGridLines(double h)
             {
                 gridLines.Children.Clear();
-                AddGridLines(gridLines, h);
+                PaintGridLines(gridLines, h);
+                var idx = _gridLayers.FindIndex(t => ReferenceEquals(t.Layer, gridLines));
+                if (idx >= 0) _gridLayers[idx] = (gridLines, h);
+                else _gridLayers.Add((gridLines, h));
             }
             RepaintGridLines(height);
 
@@ -2158,7 +2227,7 @@ namespace Novel.Views
             // 不设 Height：随弹性行铺满整个下方区域，保证空白处同样可接收拖入
             var cell = new Border
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 BorderBrush = Res("WenshuStrokeBrush"),
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Child = root,
@@ -2539,7 +2608,7 @@ namespace Novel.Views
         {
             var canvas = new Canvas
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = TrackGrid.Height,
                 IsHitTestVisible = false,
                 Background = new SolidColorBrush(GColors.Transparent),
@@ -2549,7 +2618,7 @@ namespace Novel.Views
             // 牵线预览层（置于线索之上，同样不拦截点击）
             var draft = new Canvas
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = TrackGrid.Height,
                 IsHitTestVisible = false,
                 Background = new SolidColorBrush(GColors.Transparent),
@@ -2685,7 +2754,7 @@ namespace Novel.Views
         {
             var layer = new CursorGrid
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = TrackGrid.Height,
                 Background = new SolidColorBrush(GColors.Transparent),
                 PointerCursor = HandCursor,
@@ -2759,7 +2828,7 @@ namespace Novel.Views
         {
             var overlay = new Canvas
             {
-                Width = TrackWidth,
+                Width = BoardTrackWidth,
                 Height = totalHeight,
                 IsHitTestVisible = false,
                 Background = new SolidColorBrush(GColors.Transparent),

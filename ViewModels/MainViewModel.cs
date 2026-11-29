@@ -82,11 +82,18 @@ namespace Novel.ViewModels
         /// <summary>导出结束后仍保留进度按钮，供点击查看结果。</summary>
         [ObservableProperty] private bool _hasAudioExportResult;
 
-        [ObservableProperty] private string _audioExportButtonText = "";
+        // 合并按钮：空闲显示导出入口，导出中 / 结束后显示进度或结果；
+        // 当前章节不在本次导出范围时仍显示常驻的导出入口。
+        private const string ExportIdleText = "⬇ 导出本章语音";
+
+        [ObservableProperty] private string _audioExportButtonText = ExportIdleText;
         [ObservableProperty] private string _audioExportStatus = "";
         [ObservableProperty] private int _audioExportDone;
         [ObservableProperty] private int _audioExportTotal;
         [ObservableProperty] private bool _audioExportIndeterminate = true;
+
+        /// <summary>导出进度 / 结果文案，供合并按钮在当前章节显示。</summary>
+        private string _audioExportStateText = "";
 
         /// <summary>本次导出覆盖的章节 Id；null 表示全书范围（所有章节都算在内）。</summary>
         public HashSet<Guid>? AudioExportChapterIds { get; private set; }
@@ -98,17 +105,34 @@ namespace Novel.ViewModels
         /// <summary>当前章节是否处于导出锁定：只锁被导出的章节，别的章节可照常编辑。</summary>
         public bool IsChapterExportLocked => IsAudioExporting && IsChapterInAudioExport;
 
-        /// <summary>进度按钮可见：有导出状态，且当前章节正是被导出的章节之一。</summary>
-        public bool AudioExportButtonVisible =>
+        /// <summary>当前章节是否在展示导出状态（进度或结果）。</summary>
+        private bool ShowAudioExportStateOnThisChapter =>
             (IsAudioExporting || HasAudioExportResult) && IsChapterInAudioExport;
+
+        private void RefreshAudioExportButtonText()
+        {
+            AudioExportButtonText = ShowAudioExportStateOnThisChapter ? _audioExportStateText : ExportIdleText;
+            OnPropertyChanged(nameof(AudioExportButtonTip));
+            OnPropertyChanged(nameof(AudioExportActionText));
+        }
+
+        /// <summary>按钮提示：有状态时显示详细进度 / 结果，否则显示导出说明。</summary>
+        public string AudioExportButtonTip => !ShowAudioExportStateOnThisChapter
+            ? "按当前章节的轨道配音并混入场景 BGM，导出为 WAV 文件"
+            : string.IsNullOrWhiteSpace(AudioExportStatus) ? "点击查看语音导出进度与结果" : AudioExportStatus;
+
+        /// <summary>进度框底部动作按钮：导出中可取消，结束可再导出。</summary>
+        public string AudioExportActionText => IsAudioExporting ? "取消导出" : "再导出本章";
+
+        partial void OnAudioExportStatusChanged(string value) => OnPropertyChanged(nameof(AudioExportButtonTip));
 
         partial void OnIsAudioExportingChanged(bool value)
         {
-            OnPropertyChanged(nameof(AudioExportButtonVisible));
             OnPropertyChanged(nameof(IsChapterExportLocked));
+            RefreshAudioExportButtonText();
         }
 
-        partial void OnHasAudioExportResultChanged(bool value) => OnPropertyChanged(nameof(AudioExportButtonVisible));
+        partial void OnHasAudioExportResultChanged(bool value) => RefreshAudioExportButtonText();
 
         /// <summary>当前导出任务的取消源；导出结束后置空（不 Dispose，避免与仍在收尾的任务竞争）。</summary>
         public CancellationTokenSource? AudioExportCts { get; private set; }
@@ -122,8 +146,9 @@ namespace Novel.ViewModels
             AudioExportDone = 0;
             AudioExportTotal = 1; // 进度条 Maximum 恒 ≥ 1，准备阶段靠 IsIndeterminate 显示
             AudioExportIndeterminate = true;
-            AudioExportButtonText = "⏳ 导出中…";
+            _audioExportStateText = "⏳ 导出中…";
             IsAudioExporting = true;
+            RefreshAudioExportButtonText();
         }
 
         public void ReportAudioExport(AudioExportService.Progress p)
@@ -132,7 +157,8 @@ namespace Novel.ViewModels
             AudioExportDone = p.Done;
             AudioExportTotal = Math.Max(1, p.Total);
             AudioExportIndeterminate = p.Total <= 0;
-            AudioExportButtonText = p.Total > 0 ? $"⏳ 导出中 {p.Done}/{p.Total}" : "⏳ 导出中…";
+            _audioExportStateText = p.Total > 0 ? $"⏳ 导出中 {p.Done}/{p.Total}" : "⏳ 导出中…";
+            RefreshAudioExportButtonText();
         }
 
         public void FinishAudioExport(string message, string buttonText)
@@ -140,10 +166,11 @@ namespace Novel.ViewModels
             AudioExportStatus = message;
             AudioExportIndeterminate = false;
             if (AudioExportTotal > 0) AudioExportDone = AudioExportTotal;
-            AudioExportButtonText = buttonText;
+            _audioExportStateText = buttonText;
             HasAudioExportResult = true;
             IsAudioExporting = false;
             AudioExportCts = null;
+            RefreshAudioExportButtonText();
         }
 
         public void CancelAudioExport() => AudioExportCts?.Cancel();
@@ -579,7 +606,7 @@ namespace Novel.ViewModels
             OnPropertyChanged(nameof(ChapterWordsText));
             OnPropertyChanged(nameof(IsChapterInAudioExport));
             OnPropertyChanged(nameof(IsChapterExportLocked));
-            OnPropertyChanged(nameof(AudioExportButtonVisible));
+            RefreshAudioExportButtonText();
             RefreshChapterSide();
         }
 

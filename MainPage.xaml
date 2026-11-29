@@ -202,19 +202,28 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2">
+                <!-- 左右侧栏收起 / 展开：仅图标，箭头指向收起方向 -->
+                <Button
+                    x:Name="LeftSidebarBtn"
+                    Click="OnLeftPanelToggle"
+                    Style="{StaticResource WenshuToolbarQuiet}"
+                    ToolTipService.ToolTip="收起左侧章节目录">
+                    <FontIcon x:Name="LeftSidebarIcon" FontSize="14" Glyph="&#xE76B;" />
+                </Button>
+                <Button
+                    x:Name="RightSidebarBtn"
+                    Click="OnRightPanelToggle"
+                    Style="{StaticResource WenshuToolbarQuiet}"
+                    ToolTipService.ToolTip="收起右侧人物池与本章信息">
+                    <FontIcon x:Name="RightSidebarIcon" FontSize="14" Glyph="&#xE76C;" />
+                </Button>
+                <Border Width="1" Height="18" Margin="6,0" Background="{ThemeResource WenshuStrokeBrush}" />
                 <Button
                     x:Name="ThemeBtn"
                     Click="OnToggleTheme"
                     Style="{StaticResource WenshuToolbarQuiet}"
                     ToolTipService.ToolTip="夜间模式">
                     <FontIcon FontSize="14" Glyph="&#xE708;" />
-                </Button>
-                <Button
-                    Click="OnExport"
-                    Foreground="{ThemeResource WenshuAccentBrush}"
-                    Style="{StaticResource WenshuToolbarQuiet}"
-                    ToolTipService.ToolTip="导出为 TXT / DOCX / EPUB">
-                    <FontIcon FontSize="14" Glyph="&#xE898;" />
                 </Button>
                 <Border Width="1" Height="18" Margin="8,0" Background="{ThemeResource WenshuStrokeBrush}" />
                 <StackPanel Margin="0,0,4,0" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
@@ -238,9 +247,9 @@
         <!-- ———————— 主体三栏 ———————— -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="250" />
+                <ColumnDefinition x:Name="LeftColumn" Width="250" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="280" />
+                <ColumnDefinition x:Name="RightColumn" Width="280" />
             </Grid.ColumnDefinitions>
 
             <!-- 左：项目树 -->
