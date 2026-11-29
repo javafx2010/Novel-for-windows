@@ -423,6 +423,9 @@ namespace Novel.Models
     /// <summary>章节轨道设计数据（音频工作站式布局）。</summary>
     public class ChapterTrack
     {
+        /// <summary>时间轴总长（秒）；「插入时间段」会延长，默认 60 兼容旧存档。</summary>
+        public double TrackSeconds { get; set; } = 60;
+
         public List<TrackLane> Lanes { get; set; } = new();
         public List<TrackMark> Events { get; set; } = new();
         public List<TrackMark> Scenes { get; set; } = new();

@@ -32,7 +32,21 @@ namespace Novel.Views
         private const double EventClipTop = 7;
         private const double EventClipHeight = LaneHeight - 14;
         private const double LaneAddHeight = 110;
-        private const double TrackSeconds = 60;
+
+        /// <summary>「插入时间段」每次新增的空白时长（秒）。</summary>
+        private const double InsertGapSeconds = 30;
+
+        /// <summary>
+        /// 时间轴总长（秒）：读自章节数据，可由「插入时间段」延长；默认 60 兼容旧存档。
+        /// </summary>
+        private double TrackSeconds
+        {
+            get
+            {
+                var track = ViewModel.CurrentChapter is { } chapter ? ViewModel.EnsureChapterTrack(chapter) : null;
+                return track is { TrackSeconds: > 0 } ? track.TrackSeconds : 60;
+            }
+        }
 
         /// <summary>新建对话 / 旁白片段的默认时长（秒）：足够容纳头像、徽章、台词与右缘拉伸把手。</summary>
         private const double DefaultClipDur = 8;
@@ -83,6 +97,11 @@ namespace Novel.Views
         private double _playheadGrabTime;
         private uint _playheadPointerId;
         private bool _playheadDragging;
+
+        // 插入点竖线：点击空白处标记「插入时间段」的位置，独立于播放头，不随播放头移动
+        private Line? _insertLine;
+        private double _insertTime = 2;
+        private bool _insertLineVisible;
 
         // 朗读高亮：TtsSegment 实例 → 片段与可视框
         private readonly Dictionary<TtsSegment, (TrackClip Clip, CursorGrid Box)> _ttsMap = new();
@@ -672,6 +691,14 @@ namespace Novel.Views
             if (_playheadHit is not null) ((TranslateTransform)_playheadHit.RenderTransform).X = x - 7;
         }
 
+        /// <summary>刷新插入点竖线的位置与可见性（独立于播放头，点击空白处才显示）。</summary>
+        private void UpdateInsertLine()
+        {
+            if (_insertLine is null) return;
+            Canvas.SetLeft(_insertLine, _insertTime * Pps);
+            _insertLine.Visibility = _insertLineVisible ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private static void ReleasePointer(object sender, PointerRoutedEventArgs e)
         {
             if (sender is FrameworkElement fe) fe.ReleasePointerCapture(e.Pointer);
@@ -912,9 +939,14 @@ namespace Novel.Views
 
             var at = ClampTime((pos.X - HeaderWidth) / Pps);
             var lane = HitLaneAt(pos.Y);
+            // 右键同样把插入点竖线移到该时间点，菜单里的插入项以它为基准
+            _insertTime = at;
+            _insertLineVisible = true;
+            UpdateInsertLine();
 
             ContextMenuService.Show(TrackGrid, pos, $"轨道 · {Clock(at)}",
                 new CtxItem("➕ 在此插入片段（30 秒）", () => InsertClipAt(at, lane), "默认 30 秒"),
+                new CtxItem("⏱ 在此插入 30 秒时间段", () => InsertTimeGapAt(at), "后续内容后移 · 总长延长"),
                 CtxItem.Line(),
                 new CtxItem("▶ 从此处播放", () => PlayTrackFrom(at)));
 
@@ -967,12 +999,51 @@ namespace Novel.Views
             BuildTrack();
         }
 
+        /// <summary>
+        /// 在插入点切进一段空白时间：起点在切点之后的场景 / 片段 / 事件整体后移 30 秒，
+        /// 跨越切点的拉长补齐右侧被推开的部分，时间轴总长随之延长并随章节数据保存。
+        /// </summary>
+        private void InsertTimeGapAt(double at)
+        {
+            if (ViewModel.CurrentChapter is null) return;
+            var track = Track;
+
+            var cut = ClampTime(at);
+            foreach (var lane in track.Lanes)
+            {
+                foreach (var clip in lane.Clips)
+                {
+                    if (clip.Start >= cut) clip.Start += InsertGapSeconds;
+                    else if (clip.Start + clip.Dur > cut) clip.Dur += InsertGapSeconds;
+                }
+            }
+            foreach (var mark in track.Scenes.Concat(track.Events))
+            {
+                if (mark.Start >= cut) mark.Start += InsertGapSeconds;
+                else if (mark.Start + mark.Dur > cut) mark.Dur += InsertGapSeconds;
+            }
+            track.TrackSeconds += InsertGapSeconds;
+            if (_playheadTime >= cut) _playheadTime = Math.Min(_playheadTime + InsertGapSeconds, track.TrackSeconds);
+            if (_insertTime >= cut) _insertTime += InsertGapSeconds;
+            UpdatePlayhead();
+            UpdateInsertLine();
+            ViewModel.SaveStatus = "未保存";
+            ViewModel.TtsStatus = $"已在 {Clock(cut)} 插入 {InsertGapSeconds:0} 秒空白时间 · 时间轴总长 {Clock(track.TrackSeconds)}";
+            BuildTrack();
+        }
+
         /// <summary>场景带空白区右键菜单：直接添加场景（入池）/ 完整设计 / 标注场景池中已有场景。</summary>
         private void ShowSceneLaneMenu(FrameworkElement anchor, Windows.Foundation.Point position, double at)
         {
+            // 场景带右键会吞掉冒泡，这里单独把插入点竖线对齐到菜单所在时间点
+            _insertTime = ClampTime(at);
+            _insertLineVisible = true;
+            UpdateInsertLine();
+
             var items = new List<CtxItem>
             {
                 new("➕ 在此插入片段（30 秒）", () => InsertClipAt(at, null), "默认 30 秒"),
+                new("⏱ 在此插入 30 秒时间段", () => InsertTimeGapAt(at), "后续内容后移 · 总长延长"),
                 CtxItem.Line(),
                 new("⚡ 直接添加场景", () => QuickAddSceneAt(at), "自动收入场景池"),
                 new("📝 新建场景（完整设计）", () => _ = CreateSceneAtAsync(at), "关联本章"),
@@ -1551,6 +1622,13 @@ namespace Novel.Views
             if (_panMode) return; // 抓手模式只用于平移，不改锁定
             if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
             var pos = e.GetPosition(TrackGrid);
+            // 点击空白处标记「插入时间段」的插入点（独立竖线），不影响播放头
+            if (pos.X >= HeaderWidth)
+            {
+                _insertTime = ClampTime((pos.X - HeaderWidth) / Pps);
+                _insertLineVisible = true;
+                UpdateInsertLine();
+            }
             var bandTop = RulerHeight + SceneLaneHeight;
             var bandBottom = bandTop + Track.Lanes.Count * LaneHeight;
             if (pos.Y >= bandTop && pos.Y < bandBottom)
@@ -2438,6 +2516,20 @@ namespace Novel.Views
             Canvas.SetTop(_playheadMarker, -3);
             overlay.Children.Add(_playheadMarker);
 
+            // 插入点竖线（主题色虚线，与红色播放头区分）：点击空白处标记「插入时间段」位置
+            _insertLine = new Line
+            {
+                X1 = 0,
+                X2 = 0,
+                Y1 = 0,
+                Y2 = totalHeight,
+                StrokeThickness = 1.5,
+                Stroke = Res("WenshuAccentBrush"),
+                StrokeDashArray = new DoubleCollection { 4, 3 },
+                IsHitTestVisible = false,
+            };
+            overlay.Children.Add(_insertLine);
+
             Grid.SetRow(overlay, 0);
             Grid.SetRowSpan(overlay, rowCount);
             Grid.SetColumn(overlay, 1);
@@ -2471,6 +2563,7 @@ namespace Novel.Views
             Grid.SetColumn(_playheadHit, 1);
             TrackGrid.Children.Add(_playheadHit);
             UpdatePlayhead();
+            UpdateInsertLine();
         }
 
         // ———— 片段操作 ————
