@@ -36,6 +36,12 @@ namespace Novel.Views
         /// <summary>「插入时间段」每次新增的空白时长（秒）。</summary>
         private const double InsertGapSeconds = 30;
 
+        /// <summary>选区最小长度（秒）：拖动距离短于此视为单击，只保留插入点。</summary>
+        private const double MinSelectionSeconds = 0.5;
+
+        /// <summary>内容元素标记：片段 / 场景块 / 事件块等自带 Pointer 拖拽，选区不接管它们的按下。</summary>
+        private const string TrackContentTag = "track-content";
+
         /// <summary>
         /// 时间轴总长（秒）：读自章节数据，可由「插入时间段」延长；默认 60 兼容旧存档。
         /// </summary>
@@ -102,6 +108,17 @@ namespace Novel.Views
         private Line? _insertLine;
         private double _insertTime = 2;
         private bool _insertLineVisible;
+
+        // 时间段选区：按住空白处向右拖出区间，右键可整段删除（与插入时间段互为逆操作）
+        private Rectangle? _selectionRect;
+        private double _selectionStart;
+        private double _selectionEnd;
+        private bool _selectionDragging;
+        private uint _selectionPointerId;
+
+        private double SelectionBegin => Math.Min(_selectionStart, _selectionEnd);
+        private double SelectionEnd => Math.Max(_selectionStart, _selectionEnd);
+        private bool HasSelection => Math.Abs(_selectionEnd - _selectionStart) >= MinSelectionSeconds;
 
         // 朗读高亮：TtsSegment 实例 → 片段与可视框
         private readonly Dictionary<TtsSegment, (TrackClip Clip, CursorGrid Box)> _ttsMap = new();
@@ -699,6 +716,89 @@ namespace Novel.Views
             _insertLine.Visibility = _insertLineVisible ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        // ———— 时间段选区：按住空白处拖出区间，右键整段删除 ————
+
+        /// <summary>刷新选区色带的位置与可见性。</summary>
+        private void UpdateSelectionRect()
+        {
+            if (_selectionRect is null) return;
+            if (SelectionEnd - SelectionBegin < 0.25)
+            {
+                _selectionRect.Visibility = Visibility.Collapsed;
+                return;
+            }
+            Canvas.SetLeft(_selectionRect, SelectionBegin * Pps);
+            _selectionRect.Width = Math.Max(2, (SelectionEnd - SelectionBegin) * Pps);
+            _selectionRect.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>清除时间段选区（保留插入点竖线）。</summary>
+        private void ClearSelection()
+        {
+            _selectionStart = 0;
+            _selectionEnd = 0;
+            UpdateSelectionRect();
+        }
+
+        /// <summary>按下位置是否在片段 / 场景块 / 事件块等内容元素上（它们自带拖拽，选区不接管）。</summary>
+        private static bool IsTrackContent(DependencyObject? source)
+        {
+            while (source is not null)
+            {
+                if (source is FrameworkElement { Tag: string tag } && tag == TrackContentTag) return true;
+                source = VisualTreeHelper.GetParent(source);
+            }
+            return false;
+        }
+
+        private void OnTrackGridPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            if (_panMode) return;
+            if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+            if (IsTrackContent(e.OriginalSource as DependencyObject)) return;
+            var point = e.GetCurrentPoint(TrackGrid);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            var pos = point.Position;
+            // 轨道头列与标尺不参与：标尺按下仍是播放头定位
+            if (pos.X < HeaderWidth || pos.Y < RulerHeight) return;
+
+            _selectionStart = _selectionEnd = Snap(Math.Max(0, (pos.X - HeaderWidth) / Pps));
+            _selectionDragging = true;
+            _selectionPointerId = e.Pointer.PointerId;
+            _insertTime = _selectionStart;
+            _insertLineVisible = true;
+            UpdateInsertLine();
+            UpdateSelectionRect();
+            TrackGrid.CapturePointer(e.Pointer);
+        }
+
+        private void OnTrackGridPointerMoved(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_selectionDragging || e.Pointer.PointerId != _selectionPointerId) return;
+            var pos = e.GetCurrentPoint(TrackGrid).Position;
+            _selectionEnd = Math.Clamp((pos.X - HeaderWidth) / Pps, 0, TrackSeconds);
+            UpdateSelectionRect();
+        }
+
+        private void OnTrackGridPointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_selectionDragging || e.Pointer.PointerId != _selectionPointerId) return;
+            _selectionDragging = false;
+            if (TrackGrid.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
+                TrackGrid.ReleasePointerCapture(e.Pointer);
+            var begin = Snap(SelectionBegin);
+            var end = Snap(SelectionEnd);
+            if (end - begin < MinSelectionSeconds)
+            {
+                ClearSelection(); // 拖动太短视为单击：只保留插入点竖线
+                return;
+            }
+            _selectionStart = begin;
+            _selectionEnd = end;
+            UpdateSelectionRect();
+            ViewModel.TtsStatus = $"已选中时间段 {Clock(begin)} – {Clock(end)} · 右键可删除";
+        }
+
         private static void ReleasePointer(object sender, PointerRoutedEventArgs e)
         {
             if (sender is FrameworkElement fe) fe.ReleasePointerCapture(e.Pointer);
@@ -828,6 +928,7 @@ namespace Novel.Views
                     Background = new SolidColorBrush(Color.FromArgb(38, color.R, color.G, color.B)),
                     Padding = new Thickness(9, 0, 9, 0),
                     PointerCursor = HandCursor,
+                    Tag = TrackContentTag,
                 };
                 ToolTipService.SetToolTip(box, $"{scene.Name} · 拖动调整 · 双击编辑场景");
 
@@ -944,11 +1045,18 @@ namespace Novel.Views
             _insertLineVisible = true;
             UpdateInsertLine();
 
-            ContextMenuService.Show(TrackGrid, pos, $"轨道 · {Clock(at)}",
+            var items = new List<CtxItem>
+            {
                 new CtxItem("➕ 在此插入片段（30 秒）", () => InsertClipAt(at, lane), "默认 30 秒"),
                 new CtxItem("⏱ 在此插入 30 秒时间段", () => InsertTimeGapAt(at), "后续内容后移 · 总长延长"),
-                CtxItem.Line(),
-                new CtxItem("▶ 从此处播放", () => PlayTrackFrom(at)));
+            };
+            if (HasSelection)
+                items.Add(new CtxItem(
+                    $"🗑 删除选中的时间段（{Clock(SelectionBegin)} – {Clock(SelectionEnd)}）",
+                    DeleteSelectedTimeRange, "区间内容移除 · 后续前移"));
+            items.Add(CtxItem.Line());
+            items.Add(new CtxItem("▶ 从此处播放", () => PlayTrackFrom(at)));
+            ContextMenuService.Show(TrackGrid, pos, $"轨道 · {Clock(at)}", items.ToArray());
 
             e.Handled = true;
         }
@@ -1032,6 +1140,81 @@ namespace Novel.Views
             BuildTrack();
         }
 
+        /// <summary>
+        /// 删除选中的时间段：区间内的片段 / 场景 / 事件移除，跨界裁剪，
+        /// 之后的内容前移选区时长，时间轴总长相应缩短（与「插入时间段」互为逆操作）。
+        /// </summary>
+        private void DeleteSelectedTimeRange()
+        {
+            if (ViewModel.CurrentChapter is null) return;
+            if (!HasSelection)
+            {
+                ViewModel.TtsStatus = "还没有选中的时间段 · 按住空白处拖出区间再右键删除";
+                return;
+            }
+            var track = Track;
+            var start = Snap(SelectionBegin);
+            var end = Snap(SelectionEnd);
+            var gap = end - start;
+            if (gap < MinSelectionSeconds) return;
+
+            var removedClips = new List<TrackClip>();
+            foreach (var lane in track.Lanes)
+            {
+                var inside = lane.Clips.Where(c => c.Start >= start && c.Start + c.Dur <= end).ToList();
+                foreach (var c in inside)
+                {
+                    lane.Clips.Remove(c);
+                    removedClips.Add(c);
+                }
+                foreach (var c in lane.Clips)
+                {
+                    if (c.Start >= end) { c.Start -= gap; }                                              // 之后：前移
+                    else if (c.Start < start && c.Start + c.Dur > end) { c.Dur -= gap; }                  // 跨越整段：缩短
+                    else if (c.Start < start && c.Start + c.Dur > start) { c.Dur = start - c.Start; }     // 左跨界：裁右缘
+                    else if (c.Start < end && c.Start + c.Dur > end) { c.Dur -= end - c.Start; c.Start = start; } // 右跨界：裁左缘
+                }
+            }
+            if (removedClips.Count > 0)
+            {
+                foreach (var m in track.Events)
+                    foreach (var c in removedClips)
+                        m.LinkedClipIds?.Remove(c.Id);
+                if (_selectedClip is not null && removedClips.Contains(_selectedClip))
+                {
+                    _selectedClip = null;
+                    _selectedLane = null;
+                }
+            }
+
+            var insideMarks = track.Scenes.Concat(track.Events)
+                .Where(m => m.Start >= start && m.Start + m.Dur <= end).ToList();
+            foreach (var m in insideMarks)
+            {
+                track.Scenes.Remove(m);
+                track.Events.Remove(m);
+            }
+            foreach (var m in track.Scenes.Concat(track.Events))
+            {
+                if (m.Start >= end) { m.Start -= gap; }
+                else if (m.Start < start && m.Start + m.Dur > end) { m.Dur -= gap; }
+                else if (m.Start < start && m.Start + m.Dur > start) { m.Dur = start - m.Start; }
+                else if (m.Start < end && m.Start + m.Dur > end) { m.Dur -= end - m.Start; m.Start = start; }
+            }
+
+            track.TrackSeconds = Math.Max(60, track.TrackSeconds - gap);
+            if (_playheadTime >= end) _playheadTime = Math.Max(0, _playheadTime - gap);
+            else if (_playheadTime > start) _playheadTime = start;
+            if (_insertTime >= end) _insertTime = Math.Max(0, _insertTime - gap);
+            else if (_insertTime > start) _insertTime = start;
+            UpdatePlayhead();
+            UpdateInsertLine();
+            ClearSelection();
+            ViewModel.SaveStatus = "未保存";
+            ViewModel.TtsStatus = $"已删除 {gap:0} 秒时间段 · 时间轴总长 {Clock(track.TrackSeconds)}";
+            BuildTrack();
+        }
+
         /// <summary>场景带空白区右键菜单：直接添加场景（入池）/ 完整设计 / 标注场景池中已有场景。</summary>
         private void ShowSceneLaneMenu(FrameworkElement anchor, Windows.Foundation.Point position, double at)
         {
@@ -1044,10 +1227,15 @@ namespace Novel.Views
             {
                 new("➕ 在此插入片段（30 秒）", () => InsertClipAt(at, null), "默认 30 秒"),
                 new("⏱ 在此插入 30 秒时间段", () => InsertTimeGapAt(at), "后续内容后移 · 总长延长"),
-                CtxItem.Line(),
-                new("⚡ 直接添加场景", () => QuickAddSceneAt(at), "自动收入场景池"),
-                new("📝 新建场景（完整设计）", () => _ = CreateSceneAtAsync(at), "关联本章"),
             };
+            if (HasSelection)
+                items.Add(new CtxItem(
+                    $"🗑 删除选中的时间段（{Clock(SelectionBegin)} – {Clock(SelectionEnd)}）",
+                    DeleteSelectedTimeRange, "区间内容移除 · 后续前移"));
+            items.Add(CtxItem.Line());
+            items.Add(new CtxItem("⚡ 直接添加场景", () => QuickAddSceneAt(at), "自动收入场景池"));
+            items.Add(new CtxItem("📝 新建场景（完整设计）", () => _ = CreateSceneAtAsync(at), "关联本章"));
+
             var available = ViewModel.Scenes
                 .Where(s => Track.Scenes.All(m => m.RefId != s.Id))
                 .ToList();
@@ -1381,6 +1569,7 @@ namespace Novel.Views
                 {
                     Rect = new Windows.Foundation.Rect(0, 0, width, LaneHeight - 14),
                 },
+                Tag = TrackContentTag,
             };
             var hasText = clip.Text.Length > 0;
             ToolTipService.SetToolTip(box, hasText
@@ -1622,13 +1811,6 @@ namespace Novel.Views
             if (_panMode) return; // 抓手模式只用于平移，不改锁定
             if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
             var pos = e.GetPosition(TrackGrid);
-            // 点击空白处标记「插入时间段」的插入点（独立竖线），不影响播放头
-            if (pos.X >= HeaderWidth)
-            {
-                _insertTime = ClampTime((pos.X - HeaderWidth) / Pps);
-                _insertLineVisible = true;
-                UpdateInsertLine();
-            }
             var bandTop = RulerHeight + SceneLaneHeight;
             var bandBottom = bandTop + Track.Lanes.Count * LaneHeight;
             if (pos.Y >= bandTop && pos.Y < bandBottom)
@@ -1854,6 +2036,7 @@ namespace Novel.Views
                 BorderThickness = new Thickness(1.5),
                 Padding = new Thickness(9, 0, 2, 0),
                 PointerCursor = HandCursor,
+                Tag = TrackContentTag,
             };
             ToolTipService.SetToolTip(box, "左右拖动改时间 · 右缘 ⇔ 横向拉长 · 双击打开事件设计 · 右键更多");
 
@@ -2046,6 +2229,7 @@ namespace Novel.Views
                 BorderBrush = new SolidColorBrush(color),
                 BorderThickness = new Thickness(1.5),
                 PointerCursor = HandCursor,
+                Tag = TrackContentTag,
                 Child = new Ellipse
                 {
                     Width = 4,
@@ -2516,6 +2700,19 @@ namespace Novel.Views
             Canvas.SetTop(_playheadMarker, -3);
             overlay.Children.Add(_playheadMarker);
 
+            // 选区色带：按住空白处拖出一段时间区间，右键可整段删除
+            _selectionRect = new Rectangle
+            {
+                Height = totalHeight,
+                Fill = new SolidColorBrush(Color.FromArgb(55, 0, 102, 192)),
+                Stroke = Res("WenshuAccentBrush"),
+                StrokeThickness = 1,
+                IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed,
+            };
+            Canvas.SetTop(_selectionRect, 0);
+            overlay.Children.Add(_selectionRect);
+
             // 插入点竖线（主题色虚线，与红色播放头区分）：点击空白处标记「插入时间段」位置
             _insertLine = new Line
             {
@@ -2544,6 +2741,7 @@ namespace Novel.Views
                 RenderTransform = new TranslateTransform(),
                 Background = new SolidColorBrush(GColors.Transparent),
                 PointerCursor = HandCursor,
+                Tag = TrackContentTag,
             };
             _playheadHit.PointerPressed += OnPlayheadPressed;
             _playheadHit.PointerMoved += OnPlayheadMoved;
@@ -2564,6 +2762,7 @@ namespace Novel.Views
             TrackGrid.Children.Add(_playheadHit);
             UpdatePlayhead();
             UpdateInsertLine();
+            UpdateSelectionRect();
         }
 
         // ———— 片段操作 ————

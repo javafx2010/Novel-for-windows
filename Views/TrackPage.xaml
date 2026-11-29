@@ -75,6 +75,10 @@
                 <Grid
                     x:Name="TrackGrid"
                     HorizontalAlignment="Left"
+                    PointerPressed="OnTrackGridPointerPressed"
+                    PointerMoved="OnTrackGridPointerMoved"
+                    PointerReleased="OnTrackGridPointerReleased"
+                    PointerCanceled="OnTrackGridPointerReleased"
                     RightTapped="OnTrackGridRightTapped"
                     Tapped="OnTrackGridTapped" />
             </ScrollViewer>
