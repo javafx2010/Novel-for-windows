@@ -795,11 +795,46 @@ namespace Novel.ViewModels
         /// <summary>弹出打开对话框装载工程；成功返回 true（启动台与菜单共用）。</summary>
         public async Task<bool> OpenProjectInteractiveAsync()
         {
-            var project = await ProjectService.OpenAsync();
-            if (project is null) return false;
-            LoadProject(project, ProjectService.LastOpenedPath);
-            PersistPrefs();
-            return true;
+            try
+            {
+                var project = await ProjectService.OpenAsync();
+                if (project is null) return false;
+                // 解析出空卷工程多半是字段名或结构不符合规范（所有字段都取了默认值）；
+                // 明确提示，而不是进入一片空白的主界面。
+                if (project.Volumes.Count == 0)
+                {
+                    await ShowOpenErrorAsync(
+                        "工程文件里没有卷和章节数据，或字段名不符合 .mojiang 格式规范。\n\n" +
+                        "请确认文件为 UTF-8 JSON、顶层含 volumes 数组（camelCase 字段名），" +
+                        "也可对照「工程文件格式规范」里的最小合法样例。");
+                    return false;
+                }
+                LoadProject(project, ProjectService.LastOpenedPath);
+                PersistPrefs();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                SaveStatus = "打开失败";
+                await ShowOpenErrorAsync("工程文件解析失败：" + ex.Message);
+                return false;
+            }
+        }
+
+        private static async Task ShowOpenErrorAsync(string message)
+        {
+            await new ContentDialog
+            {
+                Title = "无法打开工程文件",
+                CloseButtonText = "关闭",
+                XamlRoot = App.Window.Content.XamlRoot,
+                Content = new TextBlock
+                {
+                    Width = 420,
+                    TextWrapping = TextWrapping.Wrap,
+                    Text = message,
+                },
+            }.ShowAsync();
         }
 
         /// <summary>按路径直接打开工程（启动台「最近项目」用）；失败返回 false。</summary>

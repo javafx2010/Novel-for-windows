@@ -19,6 +19,10 @@ namespace Novel.Services
         private static readonly JsonSerializerOptions Options = new()
         {
             WriteIndented = true,
+            // 规范与样例工程统一使用 camelCase 字段名；应用早期版本保存的是 PascalCase，
+            // 读取时不区分大小写，两种写法都能打开；新保存的文件一律写 camelCase。
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true,
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             Converters = { new JsonStringEnumConverter() },
         };
@@ -38,7 +42,15 @@ namespace Novel.Services
             if (file is null) return null;
 
             var json = await FileIO.ReadTextAsync(file);
-            var project = JsonSerializer.Deserialize<NovelProject>(json, Options);
+            NovelProject? project;
+            try
+            {
+                project = JsonSerializer.Deserialize<NovelProject>(json, Options);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidOperationException("JSON 解析失败：" + ex.Message, ex);
+            }
             if (project is not null) LastOpenedPath = file.Path;
             return project;
         }
