@@ -33,8 +33,8 @@ namespace Novel.Views
         private const double EventClipHeight = LaneHeight - 14;
         private const double LaneAddHeight = 110;
 
-        /// <summary>「插入时间段」每次新增的空白时长（秒）。</summary>
-        private const double InsertGapSeconds = 30;
+        /// <summary>「插入时间段」每次新增的空白时长（秒），与场景 10 秒一格对齐。</summary>
+        private const double InsertGapSeconds = 10;
 
         /// <summary>选区最小长度（秒）：拖动距离短于此视为单击，只保留插入点。</summary>
         private const double MinSelectionSeconds = 0.5;
@@ -119,6 +119,16 @@ namespace Novel.Views
         private double SelectionBegin => Math.Min(_selectionStart, _selectionEnd);
         private double SelectionEnd => Math.Max(_selectionStart, _selectionEnd);
         private bool HasSelection => Math.Abs(_selectionEnd - _selectionStart) >= MinSelectionSeconds;
+
+        /// <summary>对话片段与当前选区是否有交集（哪怕只盖到一部分）。</summary>
+        private bool IsClipTouchedBySelection(TrackClip clip) => HasSelection
+            && clip.Start < SelectionEnd - 0.001
+            && clip.Start + clip.Dur > SelectionBegin + 0.001;
+
+        /// <summary>对话片段是否完整落在当前选区内（删除时会被移除）。</summary>
+        private bool IsClipFullyInSelection(TrackClip clip) => HasSelection
+            && clip.Start >= SelectionBegin - 0.001
+            && clip.Start + clip.Dur <= SelectionEnd + 0.001;
 
         // 朗读高亮：TtsSegment 实例 → 片段与可视框
         private readonly Dictionary<TtsSegment, (TrackClip Clip, CursorGrid Box)> _ttsMap = new();
@@ -721,15 +731,21 @@ namespace Novel.Views
         /// <summary>刷新选区色带的位置与可见性。</summary>
         private void UpdateSelectionRect()
         {
-            if (_selectionRect is null) return;
-            if (SelectionEnd - SelectionBegin < 0.25)
+            if (_selectionRect is not null)
             {
-                _selectionRect.Visibility = Visibility.Collapsed;
-                return;
+                if (SelectionEnd - SelectionBegin < 0.25)
+                {
+                    _selectionRect.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    Canvas.SetLeft(_selectionRect, SelectionBegin * Pps);
+                    _selectionRect.Width = Math.Max(2, (SelectionEnd - SelectionBegin) * Pps);
+                    _selectionRect.Visibility = Visibility.Visible;
+                }
             }
-            Canvas.SetLeft(_selectionRect, SelectionBegin * Pps);
-            _selectionRect.Width = Math.Max(2, (SelectionEnd - SelectionBegin) * Pps);
-            _selectionRect.Visibility = Visibility.Visible;
+            // 拖动 / 清除 / 重建时同步刷新对话的选中描边
+            ApplySelectionVisual();
         }
 
         /// <summary>清除时间段选区（保留插入点竖线）。</summary>
@@ -926,16 +942,17 @@ namespace Novel.Views
                     BorderBrush = new SolidColorBrush(color),
                     BorderThickness = new Thickness(1.5),
                     Background = new SolidColorBrush(Color.FromArgb(38, color.R, color.G, color.B)),
-                    Padding = new Thickness(9, 0, 9, 0),
+                    Padding = new Thickness(9, 0, 2, 0),
                     PointerCursor = HandCursor,
                     Tag = TrackContentTag,
                 };
-                ToolTipService.SetToolTip(box, $"{scene.Name} · 拖动调整 · 双击编辑场景");
+                ToolTipService.SetToolTip(box, $"{scene.Name} · 拖动调整 · 右缘 ⇔ 拉长 · 双击编辑场景");
 
                 var grid = new Grid();
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 右缘拉伸把手
 
                 var emoji = new TextBlock
                 {
@@ -984,11 +1001,79 @@ namespace Novel.Views
                 Grid.SetColumn(play, 2);
                 grid.Children.Add(play);
 
+                // 右缘拉伸把手：与对话 / 事件片段一致，按住左右拖动改变场景时长
+                var grip = new CursorGrid
+                {
+                    Width = 16,
+                    CornerRadius = new CornerRadius(0, 9, 9, 0),
+                    Background = new SolidColorBrush(Color.FromArgb(28, color.R, color.G, color.B)),
+                    PointerCursor = StretchCursor,
+                    Child = new TextBlock
+                    {
+                        Text = "⋮",
+                        FontSize = 11,
+                        Foreground = new SolidColorBrush(color),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                    },
+                };
+                ToolTipService.SetToolTip(grip, "按住左右拖动：横向拉长 / 缩短场景时长");
+                Grid.SetColumn(grip, 3);
+                grid.Children.Add(grip);
+
                 box.Child = grid;
                 Canvas.SetLeft(box, mark.Start * Pps);
                 Canvas.SetTop(box, 5);
                 TrackDragHelpers.AttachDrag(box, () => mark, () => Pps, TrackSeconds,
                     () => ViewModel.SaveStatus = "未保存", () => BuildTrack());
+
+                // 右缘拉伸改时长：Pointer 驱动，按抓取点增量计算，避免按下瞬间跳变
+                double resizeGrabX = 0;
+                double resizeOriginDur = 0;
+                uint resizePointer = 0;
+                bool resizing = false;
+                bool resizeMoved = false;
+
+                grip.PointerPressed += (_, e) =>
+                {
+                    if (resizing) return;
+                    if (!e.GetCurrentPoint(null).Properties.IsLeftButtonPressed) return;
+                    resizeGrabX = e.GetCurrentPoint(null).Position.X;
+                    resizeOriginDur = mark.Dur;
+                    resizePointer = e.Pointer.PointerId;
+                    resizing = true;
+                    resizeMoved = false;
+                    grip.CapturePointer(e.Pointer);
+                    e.Handled = true;   // 不冒泡到场景块本体，避免同时触发左右拖动
+                };
+                grip.PointerMoved += (_, e) =>
+                {
+                    if (!resizing || e.Pointer.PointerId != resizePointer) return;
+                    var dx = e.GetCurrentPoint(null).Position.X - resizeGrabX;
+                    if (!resizeMoved && Math.Abs(dx) < 3) return;
+                    resizeMoved = true;
+                    var dur = Math.Clamp(resizeOriginDur + dx / Pps, 0.5, TrackSeconds - mark.Start);
+                    if (Math.Abs(dur - mark.Dur) < 0.001) return;
+                    mark.Dur = dur;
+                    box.Width = Math.Max(50, mark.Dur * Pps);
+                    ViewModel.SaveStatus = "未保存";
+                    e.Handled = true;
+                };
+                void FinishResize(PointerRoutedEventArgs e)
+                {
+                    if (!resizing || e.Pointer.PointerId != resizePointer) return;
+                    resizing = false;
+                    if (grip.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
+                        grip.ReleasePointerCapture(e.Pointer);
+                    if (resizeMoved)
+                    {
+                        mark.Dur = Math.Clamp(Snap(mark.Dur), 0.5, TrackSeconds - mark.Start);
+                        BuildTrack();
+                    }
+                    resizeMoved = false;
+                }
+                grip.PointerReleased += (_, e) => FinishResize(e);
+                grip.PointerCanceled += (_, e) => FinishResize(e);
                 box.DoubleTapped += (_, _) => ViewModel.EditSceneCommand.Execute(scene);
                 // 右键菜单（原型 9.5）：直接添加 / 场景设计 / 关联 / BGM
                 box.RightTapped += (sender, e) =>
@@ -1039,7 +1124,6 @@ namespace Novel.Views
             if (pos.X < HeaderWidth) return; // 左侧轨道头列不弹画布菜单
 
             var at = ClampTime((pos.X - HeaderWidth) / Pps);
-            var lane = HitLaneAt(pos.Y);
             // 右键同样把插入点竖线移到该时间点，菜单里的插入项以它为基准
             _insertTime = at;
             _insertLineVisible = true;
@@ -1047,8 +1131,7 @@ namespace Novel.Views
 
             var items = new List<CtxItem>
             {
-                new CtxItem("➕ 在此插入片段（30 秒）", () => InsertClipAt(at, lane), "默认 30 秒"),
-                new CtxItem("⏱ 在此插入 30 秒时间段", () => InsertTimeGapAt(at), "后续内容后移 · 总长延长"),
+                new CtxItem("⏱ 在此插入 10 秒时间段", () => InsertTimeGapAt(at), "后续内容后移 · 总长延长"),
             };
             if (HasSelection)
                 items.Add(new CtxItem(
@@ -1059,16 +1142,6 @@ namespace Novel.Views
             ContextMenuService.Show(TrackGrid, pos, $"轨道 · {Clock(at)}", items.ToArray());
 
             e.Handled = true;
-        }
-
-        /// <summary>按画布 Y 坐标取右键所在的人物泳道；标尺 / 场景带 / 事件轨道返回 null。</summary>
-        private TrackLane? HitLaneAt(double y)
-        {
-            var bandTop = RulerHeight + SceneLaneHeight;
-            var bandBottom = bandTop + Track.Lanes.Count * LaneHeight;
-            if (y < bandTop || y >= bandBottom) return null;
-            var index = (int)((y - bandTop) / LaneHeight);
-            return index >= 0 && index < Track.Lanes.Count ? Track.Lanes[index] : null;
         }
 
         /// <summary>
@@ -1108,7 +1181,7 @@ namespace Novel.Views
         }
 
         /// <summary>
-        /// 在插入点切进一段空白时间：起点在切点之后的场景 / 片段 / 事件整体后移 30 秒；
+        /// 在插入点切进一段空白时间：起点在切点之后的场景 / 片段 / 事件整体后移一个插入时长；
         /// 跨过切点的场景 / 事件标注随空白一起延长，但对话 / 旁白片段时长固定、不拉长；
         /// 时间轴总长随之延长并随章节数据保存。
         /// </summary>
@@ -1164,19 +1237,17 @@ namespace Novel.Views
             var removedClips = new List<TrackClip>();
             foreach (var lane in track.Lanes)
             {
+                // 对话只在「完整落在选区内」时删除；只被盖到一部分的对话不受影响，
+                // 不裁剪、不缩短、也不改变起点（与插入时间段时对话时长固定保持一致）
                 var inside = lane.Clips.Where(c => c.Start >= start && c.Start + c.Dur <= end).ToList();
                 foreach (var c in inside)
                 {
                     lane.Clips.Remove(c);
                     removedClips.Add(c);
                 }
+                // 完全在选区之后的对话仍前移，保证内容跟着缩短的时间轴对齐
                 foreach (var c in lane.Clips)
-                {
-                    if (c.Start >= end) { c.Start -= gap; }                                              // 之后：前移
-                    else if (c.Start < start && c.Start + c.Dur > end) { c.Dur -= gap; }                  // 跨越整段：缩短
-                    else if (c.Start < start && c.Start + c.Dur > start) { c.Dur = start - c.Start; }     // 左跨界：裁右缘
-                    else if (c.Start < end && c.Start + c.Dur > end) { c.Dur -= end - c.Start; c.Start = start; } // 右跨界：裁左缘
-                }
+                    if (c.Start >= end) c.Start -= gap;
             }
             if (removedClips.Count > 0)
             {
@@ -1228,8 +1299,7 @@ namespace Novel.Views
 
             var items = new List<CtxItem>
             {
-                new("➕ 在此插入片段（30 秒）", () => InsertClipAt(at, null), "默认 30 秒"),
-                new("⏱ 在此插入 30 秒时间段", () => InsertTimeGapAt(at), "后续内容后移 · 总长延长"),
+                new("⏱ 在此插入 10 秒时间段", () => InsertTimeGapAt(at), "后续内容后移 · 总长延长"),
             };
             if (HasSelection)
                 items.Add(new CtxItem(
@@ -1787,6 +1857,16 @@ namespace Novel.Views
         {
             foreach (var pair in _clipBoxes)
             {
+                if (IsClipTouchedBySelection(pair.Key))
+                {
+                    // 被选区覆盖到的对话沿用「被选中」的醒目描边；
+                    // 全覆盖（删除时会被移除）用橙色区分，只盖到一部分（不受影响）用主题蓝
+                    pair.Value.BorderBrush = IsClipFullyInSelection(pair.Key)
+                        ? new SolidColorBrush(Color.FromArgb(255, 255, 140, 0))
+                        : Res("WenshuAccentBrush");
+                    pair.Value.BorderThickness = new Thickness(2.5);
+                    continue;
+                }
                 var selected = pair.Key == _selectedClip;
                 pair.Value.BorderBrush = selected
                     ? Res("WenshuAccentBrush")
