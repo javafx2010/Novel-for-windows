@@ -28,6 +28,9 @@ namespace Novel.Services
         /// <summary>进度回调（UI 线程外触发，订阅方自行调度）：当前句索引、总句数、是否暂停。</summary>
         public event Action<int, int, bool>? ProgressChanged;
 
+        /// <summary>当前句音频播放比例 0–1（UI 线程外触发，订阅方自行调度）；用于轨道播放头连续滑动。</summary>
+        public event Action<TtsSegment, double>? PlaybackProgress;
+
         /// <summary>开始朗读某句（用于编辑器高亮），参数为片段；UI 线程外触发。</summary>
         public event Action<TtsSegment>? SegmentStarted;
 
@@ -40,6 +43,9 @@ namespace Novel.Services
         private static readonly string WorkDir = Path.Combine(Path.GetTempPath(), "MoJiangTTS");
 
         private MediaPlayer? _player;
+        private Timer? _progressTimer;
+        private TtsSegment? _playingSegment;
+        private long _segmentSwitchTick;
         private readonly List<TtsSegment> _segments = new();
         private readonly Dictionary<int, string> _readyFiles = new();
         private int _index;
@@ -131,6 +137,10 @@ namespace Novel.Services
             _paused = false;
             _cts = new CancellationTokenSource();
 
+            // 按音频实际进度采样，驱动轨道播放头连续滑动
+            _progressTimer?.Dispose();
+            _progressTimer = new Timer(ReportProgress, null, 60, 60);
+
             EnsurePlayer();
             Directory.CreateDirectory(WorkDir);
             ProgressChanged?.Invoke(_index, _total, _paused);
@@ -168,6 +178,9 @@ namespace Novel.Services
             var wasActive = _active;
             _active = false;
             _paused = false;
+            _progressTimer?.Dispose();
+            _progressTimer = null;
+            _playingSegment = null;
             _cts?.Cancel();
             _cts?.Dispose();
             _cts = null;
@@ -188,6 +201,7 @@ namespace Novel.Services
         {
             if (_player is not null) return;
             _player = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.Speech };
+            _player.MediaOpened += OnMediaOpened;
             _player.MediaEnded += OnMediaEnded;
             _player.MediaFailed += OnMediaFailed;
         }
@@ -201,15 +215,41 @@ namespace Novel.Services
                 return;
             }
             Log($"play {_index}: {file} ({new FileInfo(file).Length} bytes)");
+            // 记录切换时刻，采样时短暂避开上一段残留的播放位置
+            _segmentSwitchTick = Stopwatch.GetTimestamp();
+            _playingSegment = segment;
             _player!.Source = MediaSource.CreateFromUri(new Uri(file));
             _player.Play();
             SegmentStarted?.Invoke(segment);
             ProgressChanged?.Invoke(_index, _total, _paused);
         }
 
+        private void OnMediaOpened(MediaPlayer sender, object args)
+        {
+            _playingSegment = _active && _index < _segments.Count ? _segments[_index] : null;
+        }
+
+        /// <summary>定时采样当前句音频的播放比例（与语音同步）；UI 线程外触发。</summary>
+        private void ReportProgress(object? state)
+        {
+            if (!_active || _paused || _playingSegment is not { } segment) return;
+            if ((Stopwatch.GetTimestamp() - _segmentSwitchTick) / (double)Stopwatch.Frequency < 0.15) return;
+            try
+            {
+                var session = _player?.PlaybackSession;
+                if (session is null) return;
+                var duration = session.NaturalDuration.TotalSeconds;
+                if (duration <= 0.05) return;   // 音源尚未就绪
+                var ratio = Math.Clamp(session.Position.TotalSeconds / duration, 0, 1);
+                PlaybackProgress?.Invoke(segment, ratio);
+            }
+            catch { }
+        }
+
         private void OnMediaEnded(MediaPlayer sender, object args)
         {
             if (!_active) return;
+            _playingSegment = null;
             _index++;
             if (_index >= _total)
             {

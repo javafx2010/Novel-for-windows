@@ -16,7 +16,6 @@ namespace Novel.Views
     {
         public MainViewModel ViewModel => App.MainViewModel;
 
-        private bool _layoutSuspended;
         private bool _fillingFilter;
         private Guid _activeEventId = Guid.Empty;
 
@@ -36,6 +35,12 @@ namespace Novel.Views
             ViewModel.Characters.CollectionChanged += (_, _) => { ViewModel.RefreshRelScope(); BuildGraph(); };
             FillRelFilter();
             BuildGraph();
+            UpdateGraphClip();
+            if (!_viewInitialized)
+            {
+                _viewInitialized = true;
+                FitGraphToViewport();
+            }
         }
 
         protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
@@ -127,6 +132,7 @@ namespace Novel.Views
             ModeEvent.IsChecked = sender == ModeEvent;
             _activeEventId = Guid.Empty;
             BuildGraph();
+            FitGraphToViewport();
         }
 
         private void OnRelationClick(object sender, RoutedEventArgs e)
@@ -327,6 +333,7 @@ namespace Novel.Views
                     CornerRadius = new CornerRadius(11),
                     Padding = new Thickness(8, 3, 8, 4),
                     Opacity = dimmed ? 0.25 : 1,
+                    Tag = "graph-node",
                 };
                 label.Child = new TextBlock
                 {
@@ -428,6 +435,7 @@ namespace Novel.Views
                     BorderBrush = new SolidColorBrush(color),
                     BorderThickness = _activeEventId == evt.Id ? new Thickness(2.6) : new Thickness(1.6),
                     Opacity = dimEvent ? 0.3 : 1,
+                    Tag = "graph-node",
                 };
                 var stack = new StackPanel { Spacing = 3 };
                 stack.Children.Add(new TextBlock
@@ -468,7 +476,9 @@ namespace Novel.Views
             {
                 Width = 84,
                 Opacity = dimmed ? 0.3 : 1,
-                ManipulationMode = ManipulationModes.TranslateX | ManipulationModes.TranslateY,
+                Tag = "graph-node",
+                // 透明背景让整个节点区域都可命中，避免点在头像旁的空隙变成拖动画布
+                Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),
             };
             var circle = new Ellipse
             {
@@ -516,32 +526,24 @@ namespace Novel.Views
             Canvas.SetTop(node, character.Y - 34);
             Canvas.SetZIndex(node, 2);
 
-            node.ManipulationDelta += OnNodeDragDelta;
-            node.ManipulationCompleted += (_, _) => BuildGraph();
             node.DataContext = character;
             Graph.Children.Add(node);
         }
 
-        private void OnNodeDragDelta(object sender, ManipulationDeltaRoutedEventArgs e)
+        /// <summary>按拖动起点与当前指针位置设置角色坐标（屏幕位移 / 缩放 = 画布逻辑位移）。</summary>
+        private void MoveCharacterNode(FrameworkElement node, Character character,
+            Windows.Foundation.Point start, double originX, double originY, Windows.Foundation.Point current)
         {
-            if (_layoutSuspended) return;
-            if (sender is not FrameworkElement node || node.DataContext is not Character character) return;
+            character.X = Math.Clamp(originX + (current.X - start.X) / _zoom, 30, 1570);
+            character.Y = Math.Clamp(originY + (current.Y - start.Y) / _zoom, 30, 970);
+            Canvas.SetLeft(node, character.X - 42);
+            Canvas.SetTop(node, character.Y - 34);
+            UpdateConnectedLines(character);
+        }
 
-            character.X = Math.Clamp(character.X + e.Delta.Translation.X, 40, 720);
-            character.Y = Math.Clamp(character.Y + e.Delta.Translation.Y, 40, 460);
-
-            _layoutSuspended = true;
-            try
-            {
-                Canvas.SetLeft(node, character.X - 42);
-                Canvas.SetTop(node, character.Y - 34);
-            }
-            finally
-            {
-                _layoutSuspended = false;
-            }
-
-            // 更新与该节点相连的连线端点
+        /// <summary>拖动人物节点时同步更新与该角色相连的连线端点。</summary>
+        private void UpdateConnectedLines(Character character)
+        {
             var index = 0;
             foreach (var child in Graph.Children)
             {
@@ -561,7 +563,240 @@ namespace Novel.Views
                     index++;
                 }
             }
+        }
+
+        // ———————————————————— 无边画布：平移 / 缩放 / 归位 ————————————————————
+
+        private const double MinZoom = 0.4;
+        private const double MaxZoom = 2.5;
+        private double _zoom = 1;
+        private bool _viewInitialized;
+        private bool _panning;
+        private Windows.Foundation.Point _panStart;
+        private double _panOriginX;
+        private double _panOriginY;
+
+        private FrameworkElement? _dragNode;
+        private Character? _dragCharacter;
+        private Windows.Foundation.Point _dragStart;
+        private double _dragOriginX;
+        private double _dragOriginY;
+
+        private enum GraphHit { Empty, Character, Other }
+
+        private Windows.Foundation.Point ViewportCenter =>
+            new(GraphViewport.ActualWidth / 2, GraphViewport.ActualHeight / 2);
+
+        private void UpdateGraphClip() =>
+            GraphClip.Rect = new Windows.Foundation.Rect(0, 0, GraphViewport.ActualWidth, GraphViewport.ActualHeight);
+
+        private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e) => UpdateGraphClip();
+
+        /// <summary>命中判定：人物节点 → 拖动；其它图谱元素 / 工具条 → 不启动平移；空白处 → 平移画布。</summary>
+        private GraphHit HitTestGraph(DependencyObject? source, out FrameworkElement? node, out Character? character)
+        {
+            node = null;
+            character = null;
+            while (source is not null)
+            {
+                if (ReferenceEquals(source, ZoomBar)) return GraphHit.Other;
+                if (source is FrameworkElement fe && fe.Tag as string == "graph-node")
+                {
+                    if (fe.DataContext is Character c)
+                    {
+                        node = fe;
+                        character = c;
+                        return GraphHit.Character;
+                    }
+                    return GraphHit.Other;
+                }
+                source = VisualTreeHelper.GetParent(source);
+            }
+            return GraphHit.Empty;
+        }
+
+        private void OnViewportPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            var point = e.GetCurrentPoint(GraphViewport);
+            if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
+                && !point.Properties.IsLeftButtonPressed) return;
+
+            var hit = HitTestGraph(e.OriginalSource as DependencyObject, out var node, out var character);
+            if (hit == GraphHit.Other) return;
+
+            if (hit == GraphHit.Character && node is not null && character is not null)
+            {
+                _dragNode = node;
+                _dragCharacter = character;
+                _dragStart = point.Position;
+                _dragOriginX = character.X;
+                _dragOriginY = character.Y;
+            }
+            else
+            {
+                _panning = true;
+                _panStart = point.Position;
+                _panOriginX = GraphTransform.TranslateX;
+                _panOriginY = GraphTransform.TranslateY;
+            }
+            GraphViewport.CapturePointer(e.Pointer);
             e.Handled = true;
+        }
+
+        private void OnViewportPointerMoved(object sender, PointerRoutedEventArgs e)
+        {
+            var p = e.GetCurrentPoint(GraphViewport).Position;
+            if (_dragNode is not null && _dragCharacter is not null)
+            {
+                MoveCharacterNode(_dragNode, _dragCharacter, _dragStart, _dragOriginX, _dragOriginY, p);
+                e.Handled = true;
+                return;
+            }
+            if (!_panning) return;
+            GraphTransform.TranslateX = _panOriginX + p.X - _panStart.X;
+            GraphTransform.TranslateY = _panOriginY + p.Y - _panStart.Y;
+            e.Handled = true;
+        }
+
+        private void EndInteraction(PointerRoutedEventArgs e)
+        {
+            var wasDragging = _dragNode is not null;
+            var wasPanning = _panning;
+            _dragNode = null;
+            _dragCharacter = null;
+            _panning = false;
+            if (wasDragging || wasPanning)
+            {
+                // 抬笔时系统可能已自动释放捕获
+                try { GraphViewport.ReleasePointerCapture(e.Pointer); }
+                catch (System.Runtime.InteropServices.COMException) { }
+            }
+            if (wasDragging) BuildGraph();   // 重建以同步关系标签位置
+        }
+
+        private void OnViewportPointerReleased(object sender, PointerRoutedEventArgs e) => EndInteraction(e);
+
+        private void OnViewportPointerCanceled(object sender, PointerRoutedEventArgs e) => EndInteraction(e);
+
+        private void OnViewportPointerWheelChanged(object sender, PointerRoutedEventArgs e)
+        {
+            var point = e.GetCurrentPoint(GraphViewport);
+            var delta = point.Properties.MouseWheelDelta;
+            if (delta == 0) return;
+            SetZoomAt(_zoom * (delta > 0 ? 1.1 : 1 / 1.1), point.Position);
+            e.Handled = true;
+        }
+
+        private void OnZoomOut(object sender, RoutedEventArgs e) => SetZoomAt(_zoom / 1.25, ViewportCenter);
+
+        private void OnZoomIn(object sender, RoutedEventArgs e) => SetZoomAt(_zoom * 1.25, ViewportCenter);
+
+        private void OnZoomPreset(object sender, RoutedEventArgs e)
+        {
+            var tag = (sender as MenuFlyoutItem)?.Tag as string ?? "1";
+            if (tag == "fit")
+            {
+                FitGraphToViewport();
+                return;
+            }
+            if (double.TryParse(tag, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var scale))
+                SetZoomAt(scale, ViewportCenter);
+        }
+
+        /// <summary>以锚点为不动点缩放：p' = p × scale + translate。</summary>
+        private void SetZoomAt(double value, Windows.Foundation.Point anchor)
+        {
+            var scale = Math.Clamp(value, MinZoom, MaxZoom);
+            if (Math.Abs(scale - _zoom) < 0.0001) return;
+            var wx = (anchor.X - GraphTransform.TranslateX) / _zoom;
+            var wy = (anchor.Y - GraphTransform.TranslateY) / _zoom;
+            _zoom = scale;
+            GraphTransform.ScaleX = GraphTransform.ScaleY = scale;
+            GraphTransform.TranslateX = anchor.X - wx * scale;
+            GraphTransform.TranslateY = anchor.Y - wy * scale;
+            ZoomText.Content = $"{_zoom * 100:0}%";
+        }
+
+        /// <summary>一键归位：恢复 100% 并让关系图内容居中。</summary>
+        private void OnResetView(object sender, RoutedEventArgs e)
+        {
+            _zoom = 1;
+            GraphTransform.ScaleX = GraphTransform.ScaleY = 1;
+            ZoomText.Content = "100%";
+            CenterGraphContent();
+        }
+
+        /// <summary>按当前图谱内容包围盒计算适配比例并居中。</summary>
+        private void FitGraphToViewport()
+        {
+            if (GraphViewport.ActualWidth <= 0 || GraphViewport.ActualHeight <= 0) return;
+            if (!GetContentBounds(out var minX, out var minY, out var maxX, out var maxY))
+            {
+                CenterGraphContent();
+                return;
+            }
+            var width = Math.Max(1, maxX - minX + 120);
+            var height = Math.Max(1, maxY - minY + 120);
+            var scale = Math.Clamp(Math.Min(GraphViewport.ActualWidth / width,
+                GraphViewport.ActualHeight / height), MinZoom, 2.0);
+            _zoom = scale;
+            GraphTransform.ScaleX = GraphTransform.ScaleY = scale;
+            ZoomText.Content = $"{_zoom * 100:0}%";
+            CenterGraphContent();
+        }
+
+        private void CenterGraphContent()
+        {
+            if (GraphViewport.ActualWidth <= 0 || GraphViewport.ActualHeight <= 0) return;
+            if (!GetContentBounds(out var minX, out var minY, out var maxX, out var maxY))
+            {
+                GraphTransform.TranslateX = GraphViewport.ActualWidth / 2 - 380;
+                GraphTransform.TranslateY = GraphViewport.ActualHeight / 2 - 250;
+                return;
+            }
+            GraphTransform.TranslateX = GraphViewport.ActualWidth / 2 - (minX + maxX) / 2 * _zoom;
+            GraphTransform.TranslateY = GraphViewport.ActualHeight / 2 - (minY + maxY) / 2 * _zoom;
+        }
+
+        /// <summary>当前画布内容包围盒（连线端点 + 节点 / 标签位置，均为画布逻辑坐标）。</summary>
+        private bool GetContentBounds(out double minX, out double minY, out double maxX, out double maxY)
+        {
+            var left = double.MaxValue;
+            var top = double.MaxValue;
+            var right = double.MinValue;
+            var bottom = double.MinValue;
+
+            void Add(double x, double y)
+            {
+                left = Math.Min(left, x);
+                top = Math.Min(top, y);
+                right = Math.Max(right, x);
+                bottom = Math.Max(bottom, y);
+            }
+
+            foreach (var child in Graph.Children)
+            {
+                if (child is Line line)
+                {
+                    Add(line.X1, line.Y1);
+                    Add(line.X2, line.Y2);
+                }
+                else if (child is FrameworkElement fe)
+                {
+                    var x = Canvas.GetLeft(fe);
+                    var y = Canvas.GetTop(fe);
+                    if (double.IsNaN(x) || double.IsNaN(y)) continue;
+                    Add(x, y);
+                    Add(x + (double.IsNaN(fe.Width) ? 0 : fe.Width),
+                        y + (double.IsNaN(fe.Height) ? 0 : fe.Height));
+                }
+            }
+            minX = left;
+            minY = top;
+            maxX = right;
+            maxY = bottom;
+            return left != double.MaxValue;
         }
 
         private static Color HexColor(string? hex, Color fallback)

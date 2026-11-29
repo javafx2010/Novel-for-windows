@@ -233,6 +233,7 @@ namespace Novel.Views
             TtsService.Instance.SegmentStarted += OnTrackSegmentStarted;
             TtsService.Instance.Stopped += OnTrackTtsStopped;
             TtsService.Instance.ProgressChanged += OnTtsProgress;
+            TtsService.Instance.PlaybackProgress += OnTtsPlaybackProgress;
             ViewModel.PropertyChanged += OnExportStateChanged;
             ApplyExportLock();
         }
@@ -242,6 +243,7 @@ namespace Novel.Views
             TtsService.Instance.SegmentStarted -= OnTrackSegmentStarted;
             TtsService.Instance.Stopped -= OnTrackTtsStopped;
             TtsService.Instance.ProgressChanged -= OnTtsProgress;
+            TtsService.Instance.PlaybackProgress -= OnTtsPlaybackProgress;
             TtsService.Instance.Stop();
             BgmService.Instance.Stop();
             ClearClipHighlight();
@@ -3449,6 +3451,10 @@ namespace Novel.Views
         /// <summary>从指定时间起按顺序朗读全轨（右键「从此处播放」复用）。</summary>
         public void PlayTrackFrom(double fromSeconds)
         {
+            // 「从此处播放」立即定位，之后播放头随朗读进度连续滑动
+            _playheadTime = Math.Clamp(fromSeconds, 0, TrackSeconds);
+            UpdatePlayhead();
+
             // 音色：旁白轨 / 旁白类型片段 → 晓伊；角色片段 → 人物分配的音色
             var clips = new List<(TrackClip Clip, string Voice)>();
             foreach (var lane in Track.Lanes)
@@ -3548,6 +3554,38 @@ namespace Novel.Views
                 Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, UpdatePlayButton);
         }
 
+        /// <summary>朗读进度 → 播放头：按当前片段在轨道上的时间区间连续滑动。</summary>
+        private void OnTtsPlaybackProgress(TtsSegment segment, double ratio)
+        {
+            App.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+            {
+                // 用户手动拖动播放头 / 已停止朗读时不覆盖
+                if (_playheadDragging || !TtsService.Instance.IsActive) return;
+                if (!_ttsMap.TryGetValue(segment, out var entry)) return;
+                _playheadTime = Math.Clamp(entry.Clip.Start + ratio * entry.Clip.Dur, 0, TrackSeconds);
+                UpdatePlayhead();
+                EnsurePlayheadVisible();
+            });
+        }
+
+        /// <summary>播放头接近视口边缘时自动跟随滚动，保证播放过程中始终可见。</summary>
+        private void EnsurePlayheadVisible()
+        {
+            if (TrackScroll.ViewportWidth <= 0) return;
+            var max = Math.Max(0, TrackScroll.ExtentWidth - TrackScroll.ViewportWidth);
+            if (max <= 0) return;
+            var x = HeaderWidth + _playheadTime * Pps;
+            var left = TrackScroll.HorizontalOffset;
+            var right = left + TrackScroll.ViewportWidth;
+            const double margin = 56;
+            double? target = null;
+            if (x > right - margin) target = x - TrackScroll.ViewportWidth + margin * 2;
+            else if (x < left + margin) target = x - margin * 2;
+            if (target is null) return;
+            TrackScroll.ChangeView(Math.Clamp(target.Value, 0, max),
+                TrackScroll.VerticalOffset, TrackScroll.ZoomFactor, disableAnimation: true);
+        }
+
         private void OnTrackSegmentStarted(TtsSegment segment)
         {
             App.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
@@ -3557,8 +3595,9 @@ namespace Novel.Views
                 _activeClipBox = entry.Box;
                 entry.Box.BorderBrush = new SolidColorBrush(Color.FromArgb(255, 231, 76, 60));
                 entry.Box.BorderThickness = new Thickness(2.5);
-                _playheadTime = ClampTime(entry.Clip.Start);
+                _playheadTime = Math.Clamp(entry.Clip.Start, 0, TrackSeconds);
                 UpdatePlayhead();
+                EnsurePlayheadVisible();
                 UpdatePlayButton();
             });
         }
