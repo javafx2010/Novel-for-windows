@@ -37,10 +37,37 @@ namespace Novel.Services
 
         public object Convert(object value, Type targetType, object parameter, string language)
         {
+            // 图片头像（写实 / 插画）由 Ellipse 单独渲染：emoji 与姓名首字两个分支都必须隐藏
+            if (value is string vid && AvatarCatalog.IsImageAvatar(vid)) return Visibility.Collapsed;
+
             var has = value is string id && AvatarCatalog.Find(id) is not null;
             if (Invert) has = !has;
             return has ? Visibility.Visible : Visibility.Collapsed;
         }
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>图片头像（插画组）→ 圆形头像画刷（用于 Ellipse.Fill）；其余返回 null。</summary>
+    public sealed class AvatarImageSourceConverter : IValueConverter
+    {
+        public object? Convert(object value, Type targetType, object parameter, string language) =>
+            value is string id && AvatarCatalog.ImageSourceOf(id) is { } src
+                ? new ImageBrush { ImageSource = src, Stretch = Stretch.UniformToFill }
+                : null;
+
+        public object ConvertBack(object value, Type targetType, object parameter, string language) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>是否图片头像 → Visibility（用于 Ellipse 显隐）。</summary>
+    public sealed class AvatarImageVisibilityConverter : IValueConverter
+    {
+        public object Convert(object value, Type targetType, object parameter, string language) =>
+            value is string id && AvatarCatalog.IsImageAvatar(id)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
 
         public object ConvertBack(object value, Type targetType, object parameter, string language) =>
             throw new NotSupportedException();

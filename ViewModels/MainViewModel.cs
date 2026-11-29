@@ -630,6 +630,9 @@ namespace Novel.ViewModels
             // 示例书稿 / 新建作品不参与。
             var adapted = filePath is null ? 0 : TrackLayoutService.AdaptImported(project);
 
+            // 导入工程时为没有指定头像的人物绑定内置插画头像
+            AssignDefaultAvatars(project);
+
             Project = project;
             CurrentFilePath = filePath ?? "";
             if (filePath is not null) RememberRecent(filePath);
@@ -699,6 +702,30 @@ namespace Novel.ViewModels
             RefreshCounts();
             SaveStatus = filePath is null ? "示例书稿"
                 : adapted > 0 ? $"已打开 · 轨道自动适配 {adapted} 段" : "已打开";
+        }
+
+        /// <summary>
+        /// 加载工程时，为没有指定头像（或头像 id 已失效）的人物分配内置插画头像；
+        /// 同一工程分配结果稳定，人物之间尽量不重复。
+        /// </summary>
+        private static void AssignDefaultAvatars(NovelProject project)
+        {
+            var pool = AvatarCatalog.Items
+                .Where(a => a.Group == AvatarCatalog.ImageGroup)
+                .Select(a => a.Id)
+                .ToList();
+            if (pool.Count == 0 || project.Characters.Count == 0) return;
+
+            var rng = new Random((project.Title ?? "").GetHashCode(StringComparison.Ordinal));
+            var shuffled = pool.OrderBy(_ => rng.Next()).ToList();
+
+            var next = 0;
+            foreach (var c in project.Characters)
+            {
+                if (!string.IsNullOrWhiteSpace(c.Avatar) && AvatarCatalog.Find(c.Avatar) is not null) continue;
+                c.Avatar = shuffled[next % shuffled.Count];
+                next++;
+            }
         }
 
         /// <summary>把界面集合回写到可序列化对象。</summary>
@@ -1214,13 +1241,22 @@ namespace Novel.ViewModels
                         Padding = new Thickness(0),
                         MinHeight = 0,
                         BorderThickness = new Thickness(1),
-                        Content = new TextBlock
-                        {
-                            Text = item.Glyph,
-                            FontSize = 20,
-                            HorizontalAlignment = HorizontalAlignment.Center,
-                            VerticalAlignment = VerticalAlignment.Center,
-                        },
+                        Content = AvatarCatalog.IsImageAvatar(item.Id)
+                            ? new Microsoft.UI.Xaml.Shapes.Ellipse
+                            {
+                                Width = 34,
+                                Height = 34,
+                                Fill = AvatarCatalog.ImageBrushOf(item.Id, 72),
+                                HorizontalAlignment = HorizontalAlignment.Center,
+                                VerticalAlignment = VerticalAlignment.Center,
+                            }
+                            : (object)new TextBlock
+                            {
+                                Text = item.Glyph,
+                                FontSize = 20,
+                                HorizontalAlignment = HorizontalAlignment.Center,
+                                VerticalAlignment = VerticalAlignment.Center,
+                            },
                     };
                     ToolTipService.SetToolTip(btn, item.Label);
                     buttons.Add((btn, item.Id));

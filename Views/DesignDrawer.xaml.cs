@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using Microsoft.UI.Xaml.Shapes;
 using Novel.Models;
 using Novel.Services;
 using Windows.UI;
@@ -443,18 +444,12 @@ public sealed partial class DesignDrawer : UserControl
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Left,
         };
-        current.Child = new TextBlock
-        {
-            Text = _avatar.Length > 0 ? AvatarCatalog.GlyphOf(_avatar) : "🧑",
-            FontSize = 20,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        UpdateAvatarPreview(current, _avatar);
         root.Children.Add(current);
-        root.Children.Add(Label("内置头像（人物 / 宠物）· 点击更换"));
+        root.Children.Add(Label("内置头像（写实 / 插画）· 点击更换"));
 
         var grid = new StackPanel { Spacing = 6 };
-        foreach (var group in new[] { "人物", "宠物" })
+        foreach (var group in new[] { AvatarCatalog.RealisticPeopleGroup, AvatarCatalog.RealisticAnimalGroup, AvatarCatalog.ImageGroup })
         {
             grid.Children.Add(new TextBlock
             {
@@ -473,7 +468,16 @@ public sealed partial class DesignDrawer : UserControl
                 }
                 var button = new Button
                 {
-                    Content = item.Glyph,
+                    Content = AvatarCatalog.IsImageAvatar(item.Id)
+                        ? new Ellipse
+                        {
+                            Width = 30,
+                            Height = 30,
+                            Fill = AvatarCatalog.ImageBrushOf(item.Id, 72),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center,
+                        }
+                        : (object)item.Glyph,
                     Tag = item.Id,
                     Width = 42,
                     Height = 36,
@@ -489,7 +493,7 @@ public sealed partial class DesignDrawer : UserControl
                 button.Click += (_, _) =>
                 {
                     _avatar = item.Id;
-                    if (current.Child is TextBlock glyph) glyph.Text = item.Glyph;
+                    UpdateAvatarPreview(current, _avatar);
                     foreach (var other in grid.Children.OfType<StackPanel>()
                                  .SelectMany(p => p.Children.OfType<Button>()))
                     {
@@ -504,6 +508,20 @@ public sealed partial class DesignDrawer : UserControl
         }
         root.Children.Add(grid);
         return root;
+    }
+
+    /// <summary>头像预览：插画组显示图片，其余显示 emoji 字形（无头像回退 🧑）。</summary>
+    private static void UpdateAvatarPreview(Border current, string avatarId)
+    {
+        current.Child = AvatarCatalog.IsImageAvatar(avatarId)
+            ? new Ellipse { Fill = AvatarCatalog.ImageBrushOf(avatarId, 84) }
+            : new TextBlock
+            {
+                Text = avatarId.Length > 0 ? AvatarCatalog.GlyphOf(avatarId) : "🧑",
+                FontSize = 20,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
     }
 
     private UIElement BuildVoiceCards(Character character)

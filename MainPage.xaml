@@ -19,6 +19,8 @@
         <conv:AvatarGlyphConverter x:Key="AvatarGlyph" />
         <conv:AvatarToVisibilityConverter x:Key="HasAvatar" />
         <conv:AvatarToVisibilityConverter x:Key="NoAvatar" Invert="True" />
+        <conv:AvatarImageSourceConverter x:Key="AvatarImage" />
+        <conv:AvatarImageVisibilityConverter x:Key="AvatarImageVis" />
         <conv:NonEmptyToVisibilityConverter x:Key="NonEmptyToVis" />
         <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
         <conv:DateTimeToShortTextConverter x:Key="NoteTime" />
@@ -603,6 +605,13 @@
                                                         Background="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}"
                                                         CornerRadius="20">
                                                         <Grid>
+                                                            <Ellipse
+                                                                Width="40"
+                                                                Height="40"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                Fill="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource AvatarImage}}"
+                                                                Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource AvatarImageVis}}" />
                                                             <TextBlock
                                                                 HorizontalAlignment="Center"
                                                                 VerticalAlignment="Center"

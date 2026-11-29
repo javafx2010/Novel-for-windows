@@ -37,6 +37,13 @@
     </Content>
   </ItemGroup>
 
+  <!-- 内置插画头像（ComfyUI 生成）：导入工程时为未指定头像的人物默认绑定 -->
+  <ItemGroup>
+    <Content Include="Assets\Avatars\**\*.jpg">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>

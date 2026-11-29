@@ -1740,9 +1740,13 @@ namespace Novel.Views
             var character = !lane.Unbound
                 ? ViewModel.Characters.FirstOrDefault(c => c.Id == lane.CharId)
                 : null;
-            var avatar = character?.Avatar is string id && AvatarCatalog.Find(id) is not null
-                ? AvatarCatalog.GlyphOf(id)
-                : "🎬";
+            var avatarImage = character is not null && AvatarCatalog.IsImageAvatar(character.Avatar)
+                ? AvatarCatalog.ImageSourceOf(character.Avatar, 36) : null;
+            var avatar = avatarImage is not null
+                ? ""
+                : character?.Avatar is string id && AvatarCatalog.Find(id) is not null
+                    ? AvatarCatalog.GlyphOf(id)
+                    : "🎬";
             var width = Math.Max(MinClipWidth, clip.Dur * Pps);
 
             var gradient = new LinearGradientBrush
@@ -1789,13 +1793,22 @@ namespace Novel.Views
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 时间
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 拉伸把手
 
-            var av = new TextBlock
-            {
-                Text = avatar,
-                FontSize = 18,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 6, 0),
-            };
+            FrameworkElement av = avatarImage is not null
+                ? new Ellipse
+                {
+                    Width = 22,
+                    Height = 22,
+                    Fill = new ImageBrush { ImageSource = avatarImage, Stretch = Stretch.UniformToFill },
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0),
+                }
+                : new TextBlock
+                {
+                    Text = avatar,
+                    FontSize = 18,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 6, 0),
+                };
             Grid.SetColumn(av, 0);
             grid.Children.Add(av);
 
@@ -3237,14 +3250,16 @@ namespace Novel.Views
                 Background = new SolidColorBrush(color),
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            avatar.Child = new TextBlock
-            {
-                Text = glyph,
-                FontSize = 13,
-                Foreground = new SolidColorBrush(GColors.White),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
+            avatar.Child = AvatarCatalog.IsImageAvatar(character.Avatar)
+                ? new Ellipse { Fill = AvatarCatalog.ImageBrushOf(character.Avatar, 68) }
+                : new TextBlock
+                {
+                    Text = glyph,
+                    FontSize = 13,
+                    Foreground = new SolidColorBrush(GColors.White),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
 
             var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
             var nameRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };

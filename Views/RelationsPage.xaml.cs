@@ -492,7 +492,10 @@ namespace Novel.Views
             };
             var circleGrid = new Grid { Width = 62, Height = 62 };
             circleGrid.Children.Add(circle);
-            circleGrid.Children.Add(nameText);
+            // 图片头像（插画组）直接显示圆形图片，emoji / 无头像走原字形与首字回退
+            circleGrid.Children.Add(Services.AvatarCatalog.IsImageAvatar(character.Avatar)
+                ? new Ellipse { Fill = Services.AvatarCatalog.ImageBrushOf(character.Avatar, 124) }
+                : nameText);
             node.Children.Add(circleGrid);
 
             if (!string.IsNullOrWhiteSpace(character.Role))

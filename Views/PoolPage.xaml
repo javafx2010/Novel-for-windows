@@ -16,6 +16,8 @@
         <conv:AvatarGlyphConverter x:Key="AvatarGlyph" />
         <conv:AvatarToVisibilityConverter x:Key="HasAvatar" />
         <conv:AvatarToVisibilityConverter x:Key="NoAvatar" Invert="True" />
+        <conv:AvatarImageSourceConverter x:Key="AvatarImage" />
+        <conv:AvatarImageVisibilityConverter x:Key="AvatarImageVis" />
         <conv:NonEmptyToVisibilityConverter x:Key="NonEmptyToVis" />
         <Style x:Key="PoolCard" TargetType="Border">
             <Setter Property="Background" Value="{ThemeResource WenshuCardBrush}" />
@@ -132,6 +134,13 @@
                                             CornerRadius="22"
                                             Background="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexToBrush}}">
                                             <Grid>
+                                                <Ellipse
+                                                    Width="44"
+                                                    Height="44"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    Fill="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource AvatarImage}}"
+                                                    Visibility="{x:Bind Avatar, Mode=OneWay, Converter={StaticResource AvatarImageVis}}" />
                                                 <TextBlock
                                                     FontSize="20"
                                                     Foreground="White"
