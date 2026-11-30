@@ -33,6 +33,7 @@ namespace Novel
             UiShell.DesignOpener = ShowDesignDrawer;
             UiShell.AssocOpener = ShowAssociation;
             UiShell.RelationOpener = ShowRelationWindow;
+            UiShell.RelationEndpointsOpener = (from, to) => RelWindow.ShowWithEndpoints(from, to);
         }
 
         /// <summary>去往启动台时退订单例 ViewModel 的事件，避免旧实例残留刷新与引用泄漏。</summary>
@@ -439,11 +440,13 @@ namespace Novel
             var fe = sender as FrameworkElement;
             var id = fe?.Tag?.ToString()
                 ?? (fe?.DataContext as Character)?.Id.ToString();
+            try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "NovelDragDebug.log"), $"{DateTime.Now:HH:mm:ss.fff} source drag id=[{id}] view={ViewModel.CurrentViewKey}{Environment.NewLine}"); } catch { }
             if (id is null) return;
             // 源头兜底：即使视觉过滤被绕过，锁定轨道时也不允许拖出其他人物
             if (!CanDragCharacter(id))
             {
                 e.Cancel = true;
+                try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "NovelDragDebug.log"), $"{DateTime.Now:HH:mm:ss.fff} source CANCELLED by lane lock{Environment.NewLine}"); } catch { }
                 return;
             }
             SetCharacterDragData(e, id);
@@ -462,6 +465,8 @@ namespace Novel
 
         private bool CanDragCharacter(string idText)
         {
+            // 轨道锁定只约束「轨道设计」页，关系图等视图的人物拖放不受影响
+            if (ViewModel.CurrentViewKey != "track") return true;
             var locked = ViewModel.ActiveLaneCharId;
             if (locked is null) return true;
             if (Guid.TryParse(idText, out var id) && id == locked.Value) return true;

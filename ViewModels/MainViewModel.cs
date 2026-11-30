@@ -53,6 +53,9 @@ namespace Novel.ViewModels
         public ObservableCollection<VolumeNode> TreeNodes { get; private set; } = new();
         public ObservableCollection<SearchResult> SearchResults { get; private set; } = new();
 
+        /// <summary>人物创建完成（含画布右键新建），供关系图把节点放到指定位置。</summary>
+        public event Action<Character>? CharacterCreated;
+
         public string[] RelationTypes { get; } =
             { "亲属", "爱情", "友情", "敌对", "师徒", "同门", "上下级", "同事", "其他" };
 
@@ -2006,7 +2009,7 @@ namespace Novel.ViewModels
             var result = await dialog.ShowAsync();
             if (result != ContentDialogResult.Primary || string.IsNullOrWhiteSpace(name.Text)) return;
 
-            Characters.Add(new Character
+            var character = new Character
             {
                 Name = name.Text.Trim(),
                 Role = role.Text.Trim(),
@@ -2019,7 +2022,9 @@ namespace Novel.ViewModels
                 ChapterIds = chapterDraft,
                 X = 200 + Random.Shared.Next(0, 380),
                 Y = 120 + Random.Shared.Next(0, 280),
-            });
+            };
+            Characters.Add(character);
+            CharacterCreated?.Invoke(character);
             PovOptions.Add(name.Text.Trim());
             SaveStatus = "未保存";
         }

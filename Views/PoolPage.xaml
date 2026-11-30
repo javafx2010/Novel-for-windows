@@ -474,14 +474,8 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- 新建卡片 -->
+                <!-- 新建卡片：人物请到「人物关系」页右键画布创建 -->
                 <StackPanel Orientation="Horizontal" Spacing="14">
-                    <Button
-                        x:Name="AddCharacterBtn"
-                        Click="OnAddCharacter"
-                        Style="{StaticResource PoolAddBtn}">
-                        <TextBlock FontSize="13" Foreground="{ThemeResource WenshuAccentBrush}" Text="+ 新建角色" />
-                    </Button>
                     <Button
                         x:Name="AddEventBtn"
                         Click="OnAddEvent"

@@ -33,6 +33,7 @@ public sealed partial class RelationWindow : UserControl
     {
         _relation = relation;
         Host.Children.Clear();
+        ErrorText.Visibility = Visibility.Collapsed;
         TitleText.Text = relation is null
             ? "人物关系编辑 · 新建"
             : $"人物关系编辑 · {relation.Name}";
@@ -105,6 +106,15 @@ public sealed partial class RelationWindow : UserControl
         Layer.Visibility = Visibility.Visible;
     }
 
+    /// <summary>新建关系并预填两端人物（关系图牵出连线后调用）。</summary>
+    public void ShowWithEndpoints(Guid fromId, Guid toId)
+    {
+        Show(null);
+        var vm = UiShell.Vm;
+        if (_comboA is not null) _comboA.SelectedItem = vm.Characters.FirstOrDefault(c => c.Id == fromId);
+        if (_comboB is not null) _comboB.SelectedItem = vm.Characters.FirstOrDefault(c => c.Id == toId);
+    }
+
     public void Close() => Layer.Visibility = Visibility.Collapsed;
 
     private void OnClose(object sender, RoutedEventArgs e) => Close();
@@ -114,25 +124,29 @@ public sealed partial class RelationWindow : UserControl
         if (e.OriginalSource == Layer) Close();
     }
 
+    private void ShowError(string message)
+    {
+        ErrorText.Text = message;
+        ErrorText.Visibility = Visibility.Visible;
+        UiShell.Vm.SaveStatus = message;
+    }
+
     private void OnSave(object sender, RoutedEventArgs e)
     {
         if (_comboA?.SelectedItem is not Character a || _comboB?.SelectedItem is not Character b)
         {
-            UiShell.Vm.SaveStatus = "请选择关系双方的人物";
+            ShowError("请选择关系双方的人物");
             return;
         }
         if (a.Id == b.Id)
         {
-            UiShell.Vm.SaveStatus = "关系的两端不能是同一个人物";
-            return;
-        }
-        var name = _name?.Text.Trim() ?? "";
-        if (name.Length == 0)
-        {
-            UiShell.Vm.SaveStatus = "请填写关系名称";
+            ShowError("关系的两端不能是同一个人物");
             return;
         }
         var type = _type?.SelectedItem as string ?? "其他";
+        // 名称留空时以关系类型命名，避免点保存看似「没反应」
+        var name = _name?.Text.Trim() ?? "";
+        if (name.Length == 0) name = type;
         var vm = UiShell.Vm;
         var relation = _relation ?? new Relationship();
         relation.FromId = a.Id;
@@ -142,15 +156,10 @@ public sealed partial class RelationWindow : UserControl
         relation.Description = _desc?.Text.Trim() ?? "";
         relation.Color = MainViewModel.TypeColor(type);
         relation.EndpointsText = $"{a.Name} ⇄ {b.Name}";
-        if (_relation is null)
-        {
-            vm.Relationships.Add(relation);
-            vm.ActiveRelationIndex = vm.Relationships.Count - 1;
-        }
-        else
-        {
-            vm.ActiveRelationIndex = vm.Relationships.IndexOf(relation);
-        }
+        if (_relation is null) vm.Relationships.Add(relation);
+        // 保存后不进入高亮模式，避免整张图其他节点与连线变灰；
+        // 需要聚焦对照时用关系标签右键「在图谱中聚焦」。
+        vm.ActiveRelationIndex = -1;
         vm.RefreshRelScope();
         vm.SaveStatus = "未保存";
         Close();

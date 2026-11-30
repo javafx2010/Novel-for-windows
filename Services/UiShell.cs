@@ -13,6 +13,7 @@ public static class UiShell
     public static Action<object>? DesignOpener { get; set; }
     public static Action<object>? AssocOpener { get; set; }
     public static Action<object?>? RelationOpener { get; set; }
+    public static Action<Guid, Guid>? RelationEndpointsOpener { get; set; }
 
     public static MainViewModel Vm => App.MainViewModel;
 
@@ -24,6 +25,9 @@ public static class UiShell
 
     /// <summary>打开可拖动的关系编辑浮窗；null = 新建关系。</summary>
     public static void Relation(object? relation) => RelationOpener?.Invoke(relation);
+
+    /// <summary>新建关系并预填两端人物（关系图牵线）。</summary>
+    public static void RelationBetween(Guid fromId, Guid toId) => RelationEndpointsOpener?.Invoke(fromId, toId);
 
     /// <summary>当前轨道页（可能为 null；视图未处于轨道设计时）。</summary>
     public static Novel.Views.TrackPage? Track => Main?.TrackView;

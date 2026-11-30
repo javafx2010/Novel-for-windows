@@ -31,11 +31,13 @@ namespace Novel.Views
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            ViewModel.CharacterCreated += OnCharacterCreated;
             ViewModel.Relationships.CollectionChanged += (_, _) => { ViewModel.RefreshRelScope(); BuildGraph(); };
             ViewModel.Characters.CollectionChanged += (_, _) => { ViewModel.RefreshRelScope(); BuildGraph(); };
             FillRelFilter();
             BuildGraph();
             UpdateGraphClip();
+            DragLog($"page loaded viewport={GraphViewport.ActualWidth:F0}x{GraphViewport.ActualHeight:F0} clip={GraphClip.Rect.Width:F0}x{GraphClip.Rect.Height:F0} allowDrop={GraphViewport.AllowDrop} zoom={_zoom:F2}");
             if (!_viewInitialized)
             {
                 _viewInitialized = true;
@@ -56,6 +58,7 @@ namespace Novel.Views
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
             ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            ViewModel.CharacterCreated -= OnCharacterCreated;
         }
 
         private void OnThemeChanged(FrameworkElement sender, object args) => BuildGraph();
@@ -135,36 +138,7 @@ namespace Novel.Views
             FitGraphToViewport();
         }
 
-        private void OnRelationClick(object sender, RoutedEventArgs e)
-        {
-            if ((sender as FrameworkElement)?.DataContext is Relationship relation)
-            {
-                var index = ViewModel.Relationships.IndexOf(relation);
-                ViewModel.ActiveRelationIndex = ViewModel.ActiveRelationIndex == index ? -1 : index;
-            }
-        }
-
-        /// <summary>右键菜单（原型 9.9）：编辑 / 图谱聚焦 / 删除。</summary>
-        private void OnRelationRightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            if (sender is not FrameworkElement fe || fe.DataContext is not Relationship relation) return;
-            Novel.Services.ContextMenuService.Show(fe, e.GetPosition(fe), relation.Name,
-                new[]
-                {
-                    new Novel.Services.CtxItem("✏️ 编辑关系", () => ViewModel.EditRelationCommand.Execute(relation), "双击"),
-                    new Novel.Services.CtxItem("🕸️ 在图谱中聚焦", () =>
-                    {
-                        ViewModel.ActiveRelationIndex = ViewModel.Relationships.IndexOf(relation);
-                        BuildGraph();
-                        UpdateListState();
-                    }),
-                    Novel.Services.CtxItem.Line(),
-                    new Novel.Services.CtxItem("🗑️ 删除关系", () => ViewModel.DeleteRelationCommand.Execute(relation), Danger: true),
-                });
-            e.Handled = true;
-        }
-
-        /// <summary>从右栏 / 右键菜单「在关系图聚焦」进入事件模式并高亮该事件。</summary>
+        /// <summary>从右键菜单「在关系图聚焦」进入事件模式并高亮该事件。</summary>
         public void FocusEvent(Guid eventId)
         {
             ModeChar.IsChecked = false;
@@ -174,91 +148,14 @@ namespace Novel.Views
             UpdateListState();
         }
 
-        private void OnEventItemClick(object sender, RoutedEventArgs e)
-        {
-            if ((sender as FrameworkElement)?.DataContext is TimelineEvent evt)
-            {
-                _activeEventId = _activeEventId == evt.Id ? Guid.Empty : evt.Id;
-                BuildGraph();
-            }
-        }
-
-        /// <summary>同步副标题、图例、列表显隐与空状态。</summary>
+        /// <summary>同步副标题；关系与事件的查看 / 编辑改为画布节点右键菜单。</summary>
         private void UpdateListState()
         {
-            var isEvent = IsEventMode;
-            var baseText = isEvent
-                ? "方形节点为事件，圆形节点为人物，连线表示「该事件涉及该人物」· 点击节点或右侧条目高亮"
-                : "拖动节点可调整布局 · 点击右侧条目可在图中定位与高亮 · 「编辑」在独立窗口中修改关系";
+            var baseText = IsEventMode
+                ? "方形节点为事件，圆形节点为人物 · 右键节点查看详情 · 右键画布新建人物"
+                : "右键画布新建人物 · 右键人物牵出连线建立关系 · 右键连线编辑关系";
             var scope = ViewModel.RelFilterLabel;
-            RelSub.Text = scope == "全部范围"
-                ? baseText
-                : baseText + " · 当前范围：" + scope;
-
-            RelationsList.Visibility = isEvent ? Visibility.Collapsed : Visibility.Visible;
-            EventList.Visibility = isEvent ? Visibility.Visible : Visibility.Collapsed;
-            RelationsEmpty.Visibility = !isEvent && ViewModel.FilteredRelationships.Count == 0
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-            EventsEmpty.Visibility = isEvent && ViewModel.FilteredTimelineEvents.Count == 0
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-
-            BuildLegend(isEvent);
-        }
-
-        /// <summary>图例：人物模式显示关系类型色板，事件模式显示图形说明。</summary>
-        private void BuildLegend(bool isEvent)
-        {
-            RelLegend.Children.Clear();
-            if (!isEvent)
-            {
-                foreach (var type in ViewModel.RelationTypes)
-                {
-                    var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-                    row.Children.Add(new Ellipse
-                    {
-                        Width = 8,
-                        Height = 8,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Fill = new SolidColorBrush(HexColor(MainViewModel.TypeColor(type), Color.FromArgb(255, 91, 91, 214))),
-                    });
-                    row.Children.Add(new TextBlock
-                    {
-                        Text = type,
-                        FontSize = 10.5,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(InkTertiary),
-                    });
-                    RelLegend.Children.Add(row);
-                }
-            }
-            else
-            {
-                var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-                line.Children.Add(new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center, Fill = new SolidColorBrush(GColors.Gray) });
-                line.Children.Add(new TextBlock
-                {
-                    Text = "连线颜色 = 事件主题色",
-                    FontSize = 10.5,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(InkTertiary),
-                });
-                RelLegend.Children.Add(line);
-                RelLegend.Children.Add(new TextBlock
-                {
-                    Text = "方形 = 事件 · 圆形 = 人物",
-                    FontSize = 10.5,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = ThemeBrush("WenshuInkTertiaryBrush") ?? new SolidColorBrush(InkTertiary),
-                });
-            }
-        }
-
-        private void OnEditRelationClick(object sender, RoutedEventArgs e)
-        {
-            if ((sender as FrameworkElement)?.DataContext is Relationship relation)
-                ViewModel.EditRelationCommand.Execute(relation);
+            RelSub.Text = scope == "全部范围" ? baseText : baseText + " · 当前范围：" + scope;
         }
 
         // ———————————————————— 绘图 ————————————————————
@@ -274,6 +171,7 @@ namespace Novel.Views
 
         private void BuildGraph()
         {
+            if (_linkPreview is not null) CancelLink();   // 重绘会清掉预览线
             Graph.Children.Clear();
 
             if (IsEventMode)
@@ -344,6 +242,8 @@ namespace Novel.Views
                 Canvas.SetLeft(label, midX);
                 Canvas.SetTop(label, midY - 10);
                 Canvas.SetZIndex(label, 1);
+                label.DataContext = relation;
+                label.RightTapped += OnRelationLabelRightTapped;
                 Graph.Children.Add(label);
             }
 
@@ -456,6 +356,8 @@ namespace Novel.Views
                     TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
                 });
                 node.Child = stack;
+                node.DataContext = evt;
+                node.RightTapped += OnEventNodeRightTapped;
 
                 Canvas.SetLeft(node, x);
                 Canvas.SetTop(node, y);
@@ -527,6 +429,7 @@ namespace Novel.Views
             Canvas.SetZIndex(node, 2);
 
             node.DataContext = character;
+            node.RightTapped += OnNodeRightTapped;
             Graph.Children.Add(node);
         }
 
@@ -534,8 +437,9 @@ namespace Novel.Views
         private void MoveCharacterNode(FrameworkElement node, Character character,
             Windows.Foundation.Point start, double originX, double originY, Windows.Foundation.Point current)
         {
-            character.X = Math.Clamp(originX + (current.X - start.X) / _zoom, 30, 1570);
-            character.Y = Math.Clamp(originY + (current.Y - start.Y) / _zoom, 30, 970);
+            // 无边画布允许把节点放到视口任意位置（含负逻辑坐标），不再受旧固定画布边界限制
+            character.X = Math.Clamp(originX + (current.X - start.X) / _zoom, -600, 2200);
+            character.Y = Math.Clamp(originY + (current.Y - start.Y) / _zoom, -400, 1400);
             Canvas.SetLeft(node, character.X - 42);
             Canvas.SetTop(node, character.Y - 34);
             UpdateConnectedLines(character);
@@ -621,7 +525,20 @@ namespace Novel.Views
             if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
                 && !point.Properties.IsLeftButtonPressed) return;
 
+            if (_linkSource is not null)
+            {
+                // 牵线模式：点击目标人物完成，点击其它位置取消
+                var source = _linkSource;
+                var targetHit = HitTestGraph(e.OriginalSource as DependencyObject, out _, out var target);
+                CancelLink();
+                if (targetHit == GraphHit.Character && target is not null && target.Id != source.Id)
+                    UiShell.RelationBetween(source.Id, target.Id);
+                e.Handled = true;
+                return;
+            }
+
             var hit = HitTestGraph(e.OriginalSource as DependencyObject, out var node, out var character);
+            DragLog($"press hit={hit} name={character?.Name ?? "-"} screen={point.Position.X:F0},{point.Position.Y:F0} zoom={_zoom:F2} pan={GraphTransform.TranslateX:F0},{GraphTransform.TranslateY:F0}");
             if (hit == GraphHit.Other) return;
 
             if (hit == GraphHit.Character && node is not null && character is not null)
@@ -646,6 +563,12 @@ namespace Novel.Views
         private void OnViewportPointerMoved(object sender, PointerRoutedEventArgs e)
         {
             var p = e.GetCurrentPoint(GraphViewport).Position;
+            if (_linkSource is not null)
+            {
+                UpdateLinkPreview(p);
+                e.Handled = true;
+                return;
+            }
             if (_dragNode is not null && _dragCharacter is not null)
             {
                 MoveCharacterNode(_dragNode, _dragCharacter, _dragStart, _dragOriginX, _dragOriginY, p);
@@ -662,6 +585,7 @@ namespace Novel.Views
         {
             var wasDragging = _dragNode is not null;
             var wasPanning = _panning;
+            DragLog($"release drag={wasDragging} pan={wasPanning} name={_dragCharacter?.Name ?? "-"} X={_dragCharacter?.X:F0} Y={_dragCharacter?.Y:F0}");
             _dragNode = null;
             _dragCharacter = null;
             _panning = false;
@@ -814,6 +738,190 @@ namespace Novel.Views
             }
             catch { }
             return fallback;
+        }
+
+        // ———————————————————— 画布上下文操作 ————————————————————
+
+        private static void DragLog(string line)
+        {
+            try
+            {
+                File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "NovelDragDebug.log"),
+                    $"{DateTime.Now:HH:mm:ss.fff} {line}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
+        /// <summary>右栏人物卡片拖到画布：给出可放置的光标反馈。</summary>
+        private void OnGraphDragOver(object sender, DragEventArgs e)
+        {
+            DragLog($"over handled={e.Handled} formats=[{string.Join(",", e.DataView.AvailableFormats)}]");
+            if (e.Handled) return;
+            // 不再按格式过滤：先接受拖放，具体数据在 Drop 里解析
+            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+            if (e.DragUIOverride is not null) e.DragUIOverride.Caption = "放到关系图";
+            e.Handled = true;
+        }
+
+        /// <summary>把拖入的人物放到落点（已有节点则移动过去）。</summary>
+        private async void OnGraphDrop(object sender, DragEventArgs e)
+        {
+            DragLog($"drop handled={e.Handled} formats=[{string.Join(",", e.DataView.AvailableFormats)}]");
+            if (e.Handled) return;
+            e.Handled = true;
+            var deferral = e.GetDeferral();
+            // 落点在 await 之前取，避免拖放事件参数失效后坐标拿不到
+            var pos = e.GetPosition(GraphViewport);
+            DragLog($"drop pos={pos.X:F0},{pos.Y:F0} zoom={_zoom:F2} pan={GraphTransform.TranslateX:F0},{GraphTransform.TranslateY:F0}");
+            try
+            {
+                var view = e.DataView;
+                string? idText = null;
+                // 自定义属性是同步可得的，优先用；文本格式作为跨页面兜底
+                if (view.Properties.TryGetValue("charId", out var prop))
+                    idText = prop as string ?? prop?.ToString();
+                if (string.IsNullOrWhiteSpace(idText))
+                {
+                    DragLog("drop no charId prop, reading text async");
+                    idText = await view.GetTextAsync();
+                }
+                DragLog($"drop id=[{idText}]");
+                if (!Guid.TryParse(idText?.Trim(), out var charId)) return;
+
+                var character = ViewModel.Characters.FirstOrDefault(c => c.Id == charId);
+                DragLog($"drop character={character?.Name ?? "NOT FOUND"}");
+                if (character is null) return;
+
+                character.X = Math.Clamp((pos.X - GraphTransform.TranslateX) / _zoom, -600, 2200);
+                character.Y = Math.Clamp((pos.Y - GraphTransform.TranslateY) / _zoom, -400, 1400);
+                ViewModel.TtsStatus = $"已把「{character.Name}」放到关系图";
+
+                // 下一轮 UI 调度再重建，避免拖放派发期间销毁目标元素树
+                if (App.DispatcherQueue is { } queue)
+                    queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, BuildGraph);
+                else
+                    BuildGraph();
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        }
+
+        private Windows.Foundation.Point? _pendingCreatePoint;
+        private Character? _linkSource;
+        private Line? _linkPreview;
+
+        private void OnCharacterCreated(Character character)
+        {
+            if (_pendingCreatePoint is not { } p) return;
+            _pendingCreatePoint = null;
+            character.X = Math.Clamp(p.X, -600, 2200);
+            character.Y = Math.Clamp(p.Y, -400, 1400);
+            BuildGraph();
+        }
+
+        /// <summary>画布空白处右键：新建人物，节点落在点击位置。</summary>
+        private void OnViewportRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (_linkSource is not null) { CancelLink(); e.Handled = true; return; }
+            var hit = HitTestGraph(e.OriginalSource as DependencyObject, out _, out _);
+            if (hit != GraphHit.Empty) return;   // 节点 / 标签 / 工具条有自己的菜单
+            var pos = e.GetPosition(GraphViewport);
+            var world = new Windows.Foundation.Point(
+                (pos.X - GraphTransform.TranslateX) / _zoom,
+                (pos.Y - GraphTransform.TranslateY) / _zoom);
+            ContextMenuService.Show(GraphViewport, pos, "关系画布",
+                new CtxItem("➕ 新建人物", () =>
+                {
+                    _pendingCreatePoint = world;
+                    ViewModel.AddCharacterCommand.Execute(null);
+                }));
+            e.Handled = true;
+        }
+
+        /// <summary>人物节点右键：牵线建关系 / 角色设计 / 已有关系编辑。</summary>
+        private void OnNodeRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not Character character) return;
+            var items = new List<CtxItem>
+            {
+                new("➕ 牵出连线建立关系", () => BeginLinkFrom(character)),
+                new("📇 打开角色设计", () => UiShell.Design(character)),
+                new("🔗 编辑参演关联", () => UiShell.Vm.LinkCharacterCommand.Execute(character)),
+            };
+            var relations = ViewModel.Relationships
+                .Where(r => r.FromId == character.Id || r.ToId == character.Id).ToList();
+            if (relations.Count > 0)
+            {
+                items.Add(CtxItem.Line());
+                foreach (var relation in relations.Take(8))
+                    items.Add(new CtxItem("✏️ " + relation.Name, () => ViewModel.EditRelationCommand.Execute(relation)));
+            }
+            ContextMenuService.Show(fe, e.GetPosition(fe), character.Name, items.ToArray());
+            e.Handled = true;
+        }
+
+        /// <summary>关系标签右键：编辑 / 聚焦 / 删除。</summary>
+        private void OnRelationLabelRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not Relationship relation) return;
+            ContextMenuService.Show(fe, e.GetPosition(fe), relation.Name,
+                new CtxItem("✏️ 编辑关系", () => ViewModel.EditRelationCommand.Execute(relation)),
+                new CtxItem("🕸️ 在图谱中聚焦", () =>
+                {
+                    ViewModel.ActiveRelationIndex = ViewModel.Relationships.IndexOf(relation);
+                    BuildGraph();
+                }),
+                CtxItem.Line(),
+                new CtxItem("🗑️ 删除关系", () => ViewModel.DeleteRelationCommand.Execute(relation), Danger: true));
+            e.Handled = true;
+        }
+
+        /// <summary>事件节点右键：打开事件设计 / 聚焦。</summary>
+        private void OnEventNodeRightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement fe || fe.DataContext is not TimelineEvent evt) return;
+            ContextMenuService.Show(fe, e.GetPosition(fe), evt.DisplayTitle,
+                new CtxItem("📇 打开事件设计", () => UiShell.Design(evt)),
+                new CtxItem("🕸️ 在图谱中聚焦", () => FocusEvent(evt.Id)));
+            e.Handled = true;
+        }
+
+        /// <summary>进入牵线模式：预览线跟随鼠标，点击目标人物完成关系创建。</summary>
+        private void BeginLinkFrom(Character source)
+        {
+            CancelLink();
+            _linkSource = source;
+            _linkPreview = new Line
+            {
+                X1 = source.X,
+                Y1 = source.Y,
+                X2 = source.X,
+                Y2 = source.Y,
+                Stroke = new SolidColorBrush(Color.FromArgb(255, 231, 76, 60)),
+                StrokeThickness = 2.5,
+                StrokeDashArray = new DoubleCollection { 5, 3 },
+                IsHitTestVisible = false,
+            };
+            Canvas.SetZIndex(_linkPreview, 5);
+            Graph.Children.Add(_linkPreview);
+            GraphHintText.Text = "牵线中：点击目标人物完成关系创建 · 右键空白处取消";
+        }
+
+        private void CancelLink()
+        {
+            if (_linkPreview is not null) Graph.Children.Remove(_linkPreview);
+            _linkPreview = null;
+            _linkSource = null;
+            GraphHintText.Text = "拖动空白处平移 · 右键画布新建人物 · 右键人物牵线 · 滚轮缩放";
+        }
+
+        private void UpdateLinkPreview(Windows.Foundation.Point screen)
+        {
+            if (_linkSource is null || _linkPreview is null) return;
+            _linkPreview.X2 = (screen.X - GraphTransform.TranslateX) / _zoom;
+            _linkPreview.Y2 = (screen.Y - GraphTransform.TranslateY) / _zoom;
         }
     }
 }

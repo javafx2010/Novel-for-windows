@@ -69,7 +69,18 @@
                 </ScrollViewer>
 
                 <Grid Grid.Row="2" Padding="16,12" BorderBrush="{ThemeResource WenshuStrokeBrush}" BorderThickness="0,1,0,0">
-                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="ErrorText"
+                        VerticalAlignment="Center"
+                        FontSize="11"
+                        Foreground="#E34440"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
                         <Button
                             x:Name="DeleteBtn"
                             Click="OnDelete"

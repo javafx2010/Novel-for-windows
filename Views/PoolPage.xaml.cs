@@ -40,7 +40,6 @@ namespace Novel.Views
             CharPool.Visibility = view == "chars" ? Visibility.Visible : Visibility.Collapsed;
             EventPool.Visibility = view == "events" ? Visibility.Visible : Visibility.Collapsed;
             ScenePool.Visibility = view == "scenes" ? Visibility.Visible : Visibility.Collapsed;
-            AddCharacterBtn.Visibility = view == "chars" ? Visibility.Visible : Visibility.Collapsed;
             AddEventBtn.Visibility = view == "events" ? Visibility.Visible : Visibility.Collapsed;
             AddSceneBtn.Visibility = view == "scenes" ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -129,9 +128,6 @@ namespace Novel.Views
                 ViewModel.LinkEventCommand.Execute(evt);
             }
         }
-
-        private void OnAddCharacter(object sender, RoutedEventArgs e)
-            => ViewModel.AddCharacterCommand.Execute(null);
 
         private void OnAddEvent(object sender, RoutedEventArgs e)
             => ViewModel.AddEventCommand.Execute(null);
