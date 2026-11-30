@@ -113,6 +113,10 @@ namespace Novel.Views
         private double _playheadGrabTime;
         private uint _playheadPointerId;
         private bool _playheadDragging;
+        private double _playheadGrabOffset;
+        private double _playheadScreenX;
+        private double _playheadScrollX;
+        private Microsoft.UI.Dispatching.DispatcherQueueTimer? _playheadScrollTimer;
 
         // 插入点竖线：点击空白处标记「插入时间段」的位置，独立于播放头，不随播放头移动
         private Line? _insertLine;
@@ -246,6 +250,8 @@ namespace Novel.Views
             TtsService.Instance.PlaybackProgress -= OnTtsPlaybackProgress;
             TtsService.Instance.Stop();
             BgmService.Instance.Stop();
+            _playheadScrollTimer?.Stop();
+            _playheadDragging = false;
             ClearClipHighlight();
             ViewModel.PropertyChanged -= OnExportStateChanged;
             base.OnNavigatedFrom(e);
@@ -962,8 +968,21 @@ namespace Novel.Views
             // 记录抓取偏移，避免按下瞬间播放头跳变
             _playheadGrabPointerX = point.Position.X;
             _playheadGrabTime = _playheadTime;
+            _playheadGrabOffset = TrackScroll.HorizontalOffset;
+            _playheadScreenX = point.Position.X;
+            _playheadScrollX = e.GetCurrentPoint(TrackScroll).Position.X;
             _playheadPointerId = e.Pointer.PointerId;
             _playheadDragging = true;
+            if (_playheadScrollTimer is null)
+            {
+                _playheadScrollTimer = App.DispatcherQueue?.CreateTimer();
+                if (_playheadScrollTimer is not null)
+                {
+                    _playheadScrollTimer.Interval = TimeSpan.FromMilliseconds(30);
+                    _playheadScrollTimer.Tick += OnPlayheadScrollTick;
+                }
+            }
+            _playheadScrollTimer?.Start();
             _playheadHit.CapturePointer(e.Pointer);
             e.Handled = true;
         }
@@ -973,17 +992,46 @@ namespace Novel.Views
             if (!_playheadDragging || e.Pointer.PointerId != _playheadPointerId) return;
             var point = e.GetCurrentPoint(null);
             if (!point.Properties.IsLeftButtonPressed) return;
-            var dx = point.Position.X - _playheadGrabPointerX;
+            _playheadScreenX = point.Position.X;
+            _playheadScrollX = e.GetCurrentPoint(TrackScroll).Position.X;
+            UpdatePlayheadFromDrag();
+            e.Handled = true;
+        }
+
+        /// <summary>播放头时间 = 抓取时刻 + 指针位移 / PPS + 拖动期间轨道滚动量 / PPS。</summary>
+        private void UpdatePlayheadFromDrag()
+        {
+            var dx = (_playheadScreenX - _playheadGrabPointerX)
+                     + (TrackScroll.HorizontalOffset - _playheadGrabOffset);
             // 拖动过程不吸附，保证播放头实时跟随鼠标；松手时再对齐刻度
             _playheadTime = Math.Clamp(_playheadGrabTime + dx / Pps, 0, TrackSeconds);
             UpdatePlayhead();
-            e.Handled = true;
+        }
+
+        /// <summary>拖到视口左右边缘时持续滚动轨道（指针停在边缘也继续滚）。</summary>
+        private void OnPlayheadScrollTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+        {
+            if (!_playheadDragging) { sender.Stop(); return; }
+            const double edge = 48;
+            var x = _playheadScrollX;
+            var viewport = TrackScroll.ViewportWidth;
+            double speed = 0;
+            if (x < edge) speed = -(edge - x) * 0.4;
+            else if (x > viewport - edge) speed = (x - (viewport - edge)) * 0.4;
+            if (Math.Abs(speed) < 0.5) return;
+
+            var max = Math.Max(0, TrackScroll.ExtentWidth - TrackScroll.ViewportWidth);
+            var target = Math.Clamp(TrackScroll.HorizontalOffset + speed, 0, max);
+            if (Math.Abs(target - TrackScroll.HorizontalOffset) < 0.5) return;
+            TrackScroll.ChangeView(target, TrackScroll.VerticalOffset, TrackScroll.ZoomFactor, true);
+            UpdatePlayheadFromDrag();
         }
 
         private void OnPlayheadReleased(object sender, PointerRoutedEventArgs e)
         {
             if (!_playheadDragging || e.Pointer.PointerId != _playheadPointerId) return;
             _playheadDragging = false;
+            _playheadScrollTimer?.Stop();
             _playheadTime = ClampTime(_playheadTime); // 松手吸附到 0.5 秒刻度
             UpdatePlayhead();
             ReleasePointer(sender, e);
