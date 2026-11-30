@@ -437,9 +437,9 @@ namespace Novel.Views
         private void MoveCharacterNode(FrameworkElement node, Character character,
             Windows.Foundation.Point start, double originX, double originY, Windows.Foundation.Point current)
         {
-            // 无边画布允许把节点放到视口任意位置（含负逻辑坐标），不再受旧固定画布边界限制
-            character.X = Math.Clamp(originX + (current.X - start.X) / _zoom, -600, 2200);
-            character.Y = Math.Clamp(originY + (current.Y - start.Y) / _zoom, -400, 1400);
+            // 真正无边画布：节点坐标不设边界，只防止极端无效值
+            character.X = Math.Clamp(originX + (current.X - start.X) / _zoom, -100000, 100000);
+            character.Y = Math.Clamp(originY + (current.Y - start.Y) / _zoom, -100000, 100000);
             Canvas.SetLeft(node, character.X - 42);
             Canvas.SetTop(node, character.Y - 34);
             UpdateConnectedLines(character);
@@ -792,8 +792,8 @@ namespace Novel.Views
                 DragLog($"drop character={character?.Name ?? "NOT FOUND"}");
                 if (character is null) return;
 
-                character.X = Math.Clamp((pos.X - GraphTransform.TranslateX) / _zoom, -600, 2200);
-                character.Y = Math.Clamp((pos.Y - GraphTransform.TranslateY) / _zoom, -400, 1400);
+                character.X = Math.Clamp((pos.X - GraphTransform.TranslateX) / _zoom, -100000, 100000);
+                character.Y = Math.Clamp((pos.Y - GraphTransform.TranslateY) / _zoom, -100000, 100000);
                 ViewModel.TtsStatus = $"已把「{character.Name}」放到关系图";
 
                 // 下一轮 UI 调度再重建，避免拖放派发期间销毁目标元素树
@@ -816,8 +816,8 @@ namespace Novel.Views
         {
             if (_pendingCreatePoint is not { } p) return;
             _pendingCreatePoint = null;
-            character.X = Math.Clamp(p.X, -600, 2200);
-            character.Y = Math.Clamp(p.Y, -400, 1400);
+            character.X = Math.Clamp(p.X, -100000, 100000);
+            character.Y = Math.Clamp(p.Y, -100000, 100000);
             BuildGraph();
         }
 

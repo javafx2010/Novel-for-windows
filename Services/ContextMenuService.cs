@@ -53,7 +53,17 @@ public static class ContextMenuService
             {
                 menuItem.Foreground = new SolidColorBrush(Color.FromArgb(255, 227, 72, 68));
             }
-            menuItem.Click += (_, _) => item.OnClick?.Invoke();
+            menuItem.Click += (_, _) =>
+            {
+                // 菜单关闭动画期间重建浮窗视觉树会让 WinUI 崩溃（0xc000027b）；
+                // 先收起菜单，下一帧再执行操作。
+                try { flyout.Hide(); } catch { }
+                if (Novel.App.DispatcherQueue is { } queue)
+                    queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal,
+                        () => item.OnClick?.Invoke());
+                else
+                    item.OnClick?.Invoke();
+            };
             flyout.Items.Add(menuItem);
         }
         flyout.ShowAt(anchor, position);
