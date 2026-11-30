@@ -8,7 +8,7 @@
     mc:Ignorable="d">
 
     <!-- 原型 8.4：可拖动标题栏的浮动窗，宽 410 -->
-    <Grid x:Name="Layer" Visibility="Collapsed" Background="#44000000" Tapped="OnMaskTapped">
+    <Grid x:Name="Layer" Visibility="Collapsed" Background="#66000000" Tapped="OnMaskTapped">
         <Border
             x:Name="WindowRoot"
             Width="410"
@@ -17,7 +17,7 @@
             Background="{ThemeResource WenshuCardBrush}"
             BorderBrush="{ThemeResource WenshuStrokeBrush}"
             BorderThickness="1"
-            CornerRadius="12">
+            CornerRadius="2">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -39,11 +39,12 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="5">
-                        <Ellipse Width="10" Height="10" Fill="#FF5F57" />
-                        <Ellipse Width="10" Height="10" Fill="#FEBC2E" />
-                        <Ellipse Width="10" Height="10" Fill="#28C840" />
-                    </StackPanel>
+                    <Border
+                        Width="16"
+                        Height="16"
+                        VerticalAlignment="Center"
+                        CornerRadius="2"
+                        Background="{ThemeResource WenshuAccentBrush}" />
                     <TextBlock
                         x:Name="TitleText"
                         Grid.Column="1"
@@ -85,7 +86,7 @@
                             x:Name="DeleteBtn"
                             Click="OnDelete"
                             Content="删除关系"
-                            CornerRadius="8"
+                            CornerRadius="2"
                             FontSize="11.5"
                             Foreground="#E34440"
                             MinHeight="0"
@@ -93,7 +94,7 @@
                         <Button
                             Click="OnClose"
                             Content="取消"
-                            CornerRadius="8"
+                            CornerRadius="2"
                             FontSize="11.5"
                             MinHeight="0"
                             Padding="12,6" />
@@ -102,7 +103,7 @@
                             BorderThickness="0"
                             Click="OnSave"
                             Content="保存关系"
-                            CornerRadius="8"
+                            CornerRadius="2"
                             FontSize="11.5"
                             Foreground="White"
                             MinHeight="0"

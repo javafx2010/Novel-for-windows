@@ -47,7 +47,7 @@
                         BorderThickness="0"
                         Click="OnClose"
                         Content="×"
-                        CornerRadius="14"
+                        CornerRadius="2"
                         FontSize="15"
                         Foreground="{ThemeResource WenshuInkTertiaryBrush}"
                         MinHeight="0"
@@ -64,7 +64,7 @@
                         <Button
                             Click="OnClose"
                             Content="取消"
-                            CornerRadius="8"
+                            CornerRadius="2"
                             FontSize="12"
                             MinHeight="0"
                             Padding="16,7" />
@@ -73,7 +73,7 @@
                             BorderThickness="0"
                             Click="OnSave"
                             Content="保存设计"
-                            CornerRadius="8"
+                            CornerRadius="2"
                             FontSize="12"
                             Foreground="White"
                             MinHeight="0"

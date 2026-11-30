@@ -41,7 +41,7 @@
                                     FontWeight="Bold"
                                     Foreground="{ThemeResource WenshuInkBrush}"
                                     Text="{x:Bind Title, Mode=OneWay}" />
-                                <Border Padding="7,1" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="9">
+                                <Border Padding="7,1" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="2">
                                     <TextBlock FontSize="10.5" Foreground="{ThemeResource WenshuAccentBrush}">
                                         <Run Text="{x:Bind Events.Count, Mode=OneWay}" /><Run Text=" 个事件" />
                                     </TextBlock>
@@ -64,7 +64,7 @@
                                             BorderThickness="1"
                                             Click="OnEventCardClick"
                                             RightTapped="OnEventCardRightTapped"
-                                            CornerRadius="10"
+                                            CornerRadius="2"
                                             Padding="13,10">
                                             <StackPanel Spacing="6">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -72,13 +72,13 @@
                                                         Padding="7,2"
                                                         BorderBrush="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}"
                                                         BorderThickness="1"
-                                                        CornerRadius="9">
+                                                        CornerRadius="2">
                                                         <TextBlock
                                                             FontSize="10.5"
                                                             Foreground="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexBrush}}"
                                                             Text="{x:Bind Date, Mode=OneWay}" />
                                                     </Border>
-                                                    <Border Padding="7,2" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="9">
+                                                    <Border Padding="7,2" Background="{ThemeResource WenshuAccentSoftBrush}" CornerRadius="2">
                                                         <TextBlock FontSize="10" Foreground="{ThemeResource WenshuAccentBrush}" Text="{x:Bind EType, Mode=OneWay}" />
                                                     </Border>
                                                 </StackPanel>

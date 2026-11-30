@@ -43,7 +43,7 @@
                     Background="{ThemeResource WenshuAccentBrush}"
                     BorderThickness="0"
                     Click="OnSearchClick"
-                    CornerRadius="6"
+                    CornerRadius="2"
                     Foreground="White"
                     Height="32">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -70,7 +70,7 @@
                             Background="{ThemeResource WenshuCardBrush}"
                             BorderBrush="{ThemeResource WenshuStrokeBrush}"
                             BorderThickness="1"
-                            CornerRadius="10"
+                            CornerRadius="2"
                             MinHeight="0"
                             Padding="14,10"
                             Click="OnResultClick">

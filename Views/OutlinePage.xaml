@@ -31,7 +31,7 @@
                 Background="{ThemeResource WenshuPaneBrush}"
                 BorderBrush="{ThemeResource WenshuStrokeBrush}"
                 BorderThickness="1"
-                CornerRadius="8"
+                CornerRadius="2"
                 ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="220" />
@@ -58,7 +58,7 @@
                                 Background="{ThemeResource WenshuAccentSoftBrush}"
                                 BorderBrush="{ThemeResource WenshuAccentBrush}"
                                 BorderThickness="1"
-                                CornerRadius="8">
+                                CornerRadius="2">
                                 <Grid ColumnSpacing="10">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -86,7 +86,7 @@
                                             HorizontalContentAlignment="Stretch"
                                             Background="Transparent"
                                             BorderThickness="0"
-                                            CornerRadius="8"
+                                            CornerRadius="2"
                                             MinHeight="0"
                                             Padding="0"
                                             Click="OnChapterClick">
@@ -121,7 +121,7 @@
                                                     HorizontalAlignment="Left"
                                                     VerticalAlignment="Center"
                                                     Background="{x:Bind Status, Mode=OneWay, Converter={StaticResource StatusBrush}}"
-                                                    CornerRadius="12">
+                                                    CornerRadius="2">
                                                     <TextBlock FontSize="10.5" Foreground="White" Text="{x:Bind Status, Mode=OneWay}" />
                                                 </Border>
                                                 <TextBlock

@@ -32,10 +32,8 @@ namespace Novel.Views
 
         private void OnPageLoaded(object sender, RoutedEventArgs e)
         {
-            // 主界面在 MainPage 里恢复夜间模式；启动台同样按偏好先行恢复，避免闪白
-            Root.RequestedTheme = PreferencesService.Current.IsDarkTheme
-                ? ElementTheme.Dark
-                : ElementTheme.Light;
+            // 固定浅色，与标题栏按钮及主界面保持一致
+            Root.RequestedTheme = ElementTheme.Light;
 
             var title = ViewModel.Project.Title;
             ContinueTitle.Text = $"继续创作《{title}》";

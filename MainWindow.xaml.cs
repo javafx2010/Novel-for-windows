@@ -32,6 +32,18 @@ namespace Novel
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(AppTitleBar);
 
+            // 标题栏按钮区与左侧 Mica 标题栏底色一致（#F2F2F8）：深灰图标，悬停略深、按下标志蓝
+            var bar = AppWindow.TitleBar;
+            bar.BackgroundColor = Windows.UI.Color.FromArgb(255, 242, 242, 248);
+            bar.ButtonBackgroundColor = Windows.UI.Color.FromArgb(255, 242, 242, 248);
+            bar.ButtonForegroundColor = Windows.UI.Color.FromArgb(255, 31, 31, 31);
+            bar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(255, 229, 229, 236);
+            bar.ButtonHoverForegroundColor = Windows.UI.Color.FromArgb(255, 31, 31, 31);
+            bar.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(255, 0, 120, 212);
+            bar.ButtonPressedForegroundColor = Windows.UI.Color.FromArgb(255, 255, 255, 255);
+            bar.ButtonInactiveBackgroundColor = Windows.UI.Color.FromArgb(255, 242, 242, 248);
+            bar.ButtonInactiveForegroundColor = Windows.UI.Color.FromArgb(255, 157, 157, 157);
+
             AppWindow.SetIcon("Assets/AppIcon.ico");
 
             if (AppWindow.Presenter is OverlappedPresenter presenter)

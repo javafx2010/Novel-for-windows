@@ -44,8 +44,8 @@
                         FontSize="12"
                         SelectionChanged="OnRelFilterChanged"
                         ToolTipService.ToolTip="按分卷或章节过滤图谱" />
-                    <ToggleButton x:Name="ModeChar" Click="OnGraphModeClick" IsChecked="True" CornerRadius="9" Padding="12,5" FontSize="12" MinHeight="0" Content="人物 ⇄ 人物" />
-                    <ToggleButton x:Name="ModeEvent" Click="OnGraphModeClick" CornerRadius="9" Padding="12,5" FontSize="12" MinHeight="0" Content="事件 → 人物" />
+                    <ToggleButton x:Name="ModeChar" Click="OnGraphModeClick" IsChecked="True" CornerRadius="2" Padding="12,5" FontSize="12" MinHeight="0" Content="人物 ⇄ 人物" />
+                    <ToggleButton x:Name="ModeEvent" Click="OnGraphModeClick" CornerRadius="2" Padding="12,5" FontSize="12" MinHeight="0" Content="事件 → 人物" />
                 </StackPanel>
             </Grid>
         </StackPanel>
@@ -90,11 +90,11 @@
                     Background="{ThemeResource WenshuCardBrush}"
                     BorderBrush="{ThemeResource WenshuStrokeBrush}"
                     BorderThickness="1"
-                    CornerRadius="9">
+                    CornerRadius="2">
                     <Button
                         Click="OnZoomOut"
                         Content="−"
-                        CornerRadius="6"
+                        CornerRadius="2"
                         FontSize="13"
                         MinHeight="0"
                         MinWidth="0"
@@ -103,7 +103,7 @@
                     <Button
                         x:Name="ZoomText"
                         Content="100%"
-                        CornerRadius="6"
+                        CornerRadius="2"
                         FontSize="12"
                         MinHeight="0"
                         MinWidth="54"
@@ -125,7 +125,7 @@
                     <Button
                         Click="OnZoomIn"
                         Content="+"
-                        CornerRadius="6"
+                        CornerRadius="2"
                         FontSize="13"
                         MinHeight="0"
                         MinWidth="0"
@@ -134,7 +134,7 @@
                     <Button
                         Click="OnResetView"
                         Content="⟲ 归位"
-                        CornerRadius="6"
+                        CornerRadius="2"
                         FontSize="11.5"
                         MinHeight="0"
                         MinWidth="0"

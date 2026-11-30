@@ -18,18 +18,18 @@
             <Grid>
                 <StackPanel Margin="18,18,14,0">
                     <StackPanel Orientation="Horizontal" Spacing="11">
-                        <Border Width="44" Height="44" CornerRadius="8">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Color="#FF0067C0" Offset="0" />
-                                    <GradientStop Color="#FF4CC2FF" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
+                        <Border
+                            Width="40"
+                            Height="40"
+                            CornerRadius="2"
+                            Background="{ThemeResource WenshuAccentBrush}">
                             <TextBlock
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
-                                FontSize="20"
-                                Text="📖" />
+                                FontSize="17"
+                                FontWeight="SemiBold"
+                                Foreground="White"
+                                Text="墨" />
                         </Border>
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock
@@ -99,7 +99,7 @@
                         BorderBrush="{ThemeResource WenshuAccentBrush}"
                         BorderThickness="1"
                         Click="OnContinueClick"
-                        CornerRadius="8"
+                        CornerRadius="2"
                         Padding="14,16"
                         ToolTipService.ToolTip="打开上次工程继续写作">
                         <StackPanel Spacing="5">
@@ -126,7 +126,7 @@
                         BorderBrush="{ThemeResource WenshuAccentBrush}"
                         BorderThickness="1"
                         Click="OnSampleClick"
-                        CornerRadius="8"
+                        CornerRadius="2"
                         Padding="14,16"
                         ToolTipService.ToolTip="进入内置样例工程（本项目示例数据）">
                         <StackPanel Spacing="5">
@@ -153,7 +153,7 @@
                         BorderBrush="{ThemeResource WenshuStrokeBrush}"
                         BorderThickness="1"
                         Click="OnOpenClick"
-                        CornerRadius="8"
+                        CornerRadius="2"
                         Padding="14,16"
                         ToolTipService.ToolTip="浏览 .mojiang 工程文件">
                         <StackPanel Spacing="5">
@@ -180,7 +180,7 @@
                         BorderBrush="{ThemeResource WenshuStrokeBrush}"
                         BorderThickness="1"
                         Click="OnSpecClick"
-                        CornerRadius="8"
+                        CornerRadius="2"
                         Padding="14,16"
                         ToolTipService.ToolTip="查看说明并下载规范文档与样例工程">
                         <StackPanel Spacing="5">
@@ -203,7 +203,7 @@
                     Background="{ThemeResource WenshuCardBrush}"
                     BorderBrush="{ThemeResource WenshuStrokeBrush}"
                     BorderThickness="1"
-                    CornerRadius="8"
+                    CornerRadius="2"
                     Padding="14,16">
                     <StackPanel Spacing="10">
                         <TextBlock
@@ -228,31 +228,31 @@
                             <Button
                                 Click="OnTemplateClick"
                                 Content="空白"
-                                CornerRadius="14"
+                                CornerRadius="2"
                                 Padding="13,4"
                                 Tag="blank" />
                             <Button
                                 Click="OnTemplateClick"
                                 Content="科幻"
-                                CornerRadius="14"
+                                CornerRadius="2"
                                 Padding="13,4"
                                 Tag="scifi" />
                             <Button
                                 Click="OnTemplateClick"
                                 Content="悬疑"
-                                CornerRadius="14"
+                                CornerRadius="2"
                                 Padding="13,4"
                                 Tag="mystery" />
                             <Button
                                 Click="OnTemplateClick"
                                 Content="都市"
-                                CornerRadius="14"
+                                CornerRadius="2"
                                 Padding="13,4"
                                 Tag="urban" />
                             <Button
                                 Click="OnTemplateClick"
                                 Content="仙侠"
-                                CornerRadius="14"
+                                CornerRadius="2"
                                 Padding="13,4"
                                 Tag="xianxia" />
                         </StackPanel>
@@ -270,25 +270,25 @@
                         Foreground="{ThemeResource WenshuInkTertiaryBrush}"
                         Text="快速导览 · 点击进入样例工程体验" />
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <Button Click="OnTourClick" CornerRadius="8" Padding="18,10" Tag="track" ToolTipService.ToolTip="轨道设计">
+                        <Button Click="OnTourClick" CornerRadius="2" Padding="18,10" Tag="track" ToolTipService.ToolTip="轨道设计">
                             <StackPanel Spacing="4">
                                 <TextBlock FontSize="17" HorizontalAlignment="Center" Text="🎬" />
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="轨道设计" />
                             </StackPanel>
                         </Button>
-                        <Button Click="OnTourClick" CornerRadius="8" Padding="18,10" Tag="relations" ToolTipService.ToolTip="人物关系图谱">
+                        <Button Click="OnTourClick" CornerRadius="2" Padding="18,10" Tag="relations" ToolTipService.ToolTip="人物关系图谱">
                             <StackPanel Spacing="4">
                                 <TextBlock FontSize="17" HorizontalAlignment="Center" Text="🕸️" />
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="人物关系" />
                             </StackPanel>
                         </Button>
-                        <Button Click="OnTourClick" CornerRadius="8" Padding="18,10" Tag="pool" ToolTipService.ToolTip="资源池设计">
+                        <Button Click="OnTourClick" CornerRadius="2" Padding="18,10" Tag="pool" ToolTipService.ToolTip="资源池设计">
                             <StackPanel Spacing="4">
                                 <TextBlock FontSize="17" HorizontalAlignment="Center" Text="🏞️" />
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="资源池" />
                             </StackPanel>
                         </Button>
-                        <Button Click="OnTourClick" CornerRadius="8" Padding="18,10" Tag="timeline" ToolTipService.ToolTip="事件时间线">
+                        <Button Click="OnTourClick" CornerRadius="2" Padding="18,10" Tag="timeline" ToolTipService.ToolTip="事件时间线">
                             <StackPanel Spacing="4">
                                 <TextBlock FontSize="17" HorizontalAlignment="Center" Text="📅" />
                                 <TextBlock FontSize="11" FontWeight="SemiBold" Text="时间线" />

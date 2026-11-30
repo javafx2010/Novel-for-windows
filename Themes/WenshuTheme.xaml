@@ -1,8 +1,8 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
 <!--
-  文枢设计系统
-  面向长时间中文写作的纸面气质：浅色是暖象牙纸与朱印色点缀，
-  深色是灯下书房的暖墨与浅金。标题用仿宋，正文用雅黑 / Segoe。
+  设计系统：Microsoft Visual Studio / Fluent 扁平风格。
+  中性灰分层 + 单一蓝色强调色，紧凑间距、2px 圆角、无装饰阴影。
+  浅色对应 VS Light，深色对应 VS Dark（#1E1E1E / #252526）。
 -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -11,44 +11,45 @@
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
             <Color x:Key="WenshuPageColor">#FFFFFFFF</Color>
-            <Color x:Key="WenshuPaneColor">#FFF7F8FA</Color>
+            <Color x:Key="WenshuPaneColor">#FFF3F3F3</Color>
             <Color x:Key="WenshuCardColor">#FFFFFFFF</Color>
             <Color x:Key="WenshuFieldColor">#FFFFFFFF</Color>
-            <Color x:Key="WenshuInkColor">#FF1F2430</Color>
-            <Color x:Key="WenshuInkSecondaryColor">#FF6B7280</Color>
-            <Color x:Key="WenshuInkTertiaryColor">#FF9AA1AD</Color>
-            <Color x:Key="WenshuStrokeColor">#FFE3E6EC</Color>
-            <Color x:Key="WenshuStrokeStrongColor">#FFD3D7E0</Color>
-            <Color x:Key="WenshuAccentColor">#FF007AFF</Color>
-            <Color x:Key="WenshuAccentHoverColor">#FF0067D6</Color>
-            <Color x:Key="WenshuAccentSoftColor">#FFE1EFFF</Color>
-            <Color x:Key="WenshuDangerColor">#FFE5484D</Color>
-            <Color x:Key="WenshuSuccessColor">#FF2E9E6B</Color>
-            <Color x:Key="WenshuWarningColor">#FFD98A2B</Color>
-            <Color x:Key="WenshuEditorBgColor">#FFFFFDF8</Color>
-            <Color x:Key="WenshuEditorTextColor">#FF2B2B2B</Color>
-            <Color x:Key="WenshuMonogramColor">#FFEEF0FF</Color>
-            <Color x:Key="WenshuHairlineColor">#D8E3E6EC</Color>
+            <Color x:Key="WenshuInkColor">#FF1F1F1F</Color>
+            <Color x:Key="WenshuInkSecondaryColor">#FF616161</Color>
+            <Color x:Key="WenshuInkTertiaryColor">#FF9D9D9D</Color>
+            <Color x:Key="WenshuStrokeColor">#FFE5E5E5</Color>
+            <Color x:Key="WenshuStrokeStrongColor">#FFCCCCCC</Color>
+            <Color x:Key="WenshuAccentColor">#FF0078D4</Color>
+            <Color x:Key="WenshuAccentHoverColor">#FF005A9E</Color>
+            <Color x:Key="WenshuAccentSoftColor">#FFE8F2FB</Color>
+            <Color x:Key="WenshuDangerColor">#FFC50F1F</Color>
+            <Color x:Key="WenshuSuccessColor">#FF10893E</Color>
+            <Color x:Key="WenshuWarningColor">#FFCA5010</Color>
+            <Color x:Key="WenshuEditorBgColor">#FFFFFFFF</Color>
+            <Color x:Key="WenshuEditorTextColor">#FF1F1F1F</Color>
+            <Color x:Key="WenshuMonogramColor">#FFE8F2FB</Color>
+            <Color x:Key="WenshuHairlineColor">#DCE5E5E5</Color>
 
-            <Color x:Key="WenshuGraphKinColor">#FF5E7A68</Color>
-            <Color x:Key="WenshuGraphLoveColor">#FFB56A7A</Color>
-            <Color x:Key="WenshuGraphFriendColor">#FF5A7A9A</Color>
-            <Color x:Key="WenshuGraphRivalColor">#FFA85A4A</Color>
-            <Color x:Key="WenshuGraphMentorColor">#FF7A6A9A</Color>
-            <Color x:Key="WenshuGraphWorkColor">#FFB07A3A</Color>
-            <Color x:Key="WenshuGraphOtherColor">#FF7A736C</Color>
-            <Color x:Key="WenshuGraphHeroColor">#FFB8954A</Color>
-            <Color x:Key="WenshuGraphVillainColor">#FF8B4540</Color>
-            <Color x:Key="WenshuGraphSupportColor">#FF5A6A78</Color>
-            <Color x:Key="WenshuGraphNodeStrokeColor">#FFFBF7F0</Color>
+            <!-- 关系图配色：沿用 VS 调色板，保持语义区分 -->
+            <Color x:Key="WenshuGraphKinColor">#FF0078D4</Color>
+            <Color x:Key="WenshuGraphLoveColor">#FFC586C0</Color>
+            <Color x:Key="WenshuGraphFriendColor">#FF008B7A</Color>
+            <Color x:Key="WenshuGraphRivalColor">#FFCE9178</Color>
+            <Color x:Key="WenshuGraphMentorColor">#FF6B69D6</Color>
+            <Color x:Key="WenshuGraphWorkColor">#FFBF8803</Color>
+            <Color x:Key="WenshuGraphOtherColor">#FF767676</Color>
+            <Color x:Key="WenshuGraphHeroColor">#FFC58500</Color>
+            <Color x:Key="WenshuGraphVillainColor">#FFC50F1F</Color>
+            <Color x:Key="WenshuGraphSupportColor">#FF4EC9B0</Color>
+            <Color x:Key="WenshuGraphNodeStrokeColor">#FFFFFFFF</Color>
 
-            <Color x:Key="SystemAccentColor">#FF5B5BD6</Color>
-            <Color x:Key="SystemAccentColorLight1">#FF6E6EE0</Color>
-            <Color x:Key="SystemAccentColorLight2">#FF8E8EEA</Color>
-            <Color x:Key="SystemAccentColorLight3">#FFBFBFF4</Color>
-            <Color x:Key="SystemAccentColorDark1">#FF4A4AC4</Color>
-            <Color x:Key="SystemAccentColorDark2">#FF3A3AA2</Color>
-            <Color x:Key="SystemAccentColorDark3">#FF26266B</Color>
+            <Color x:Key="SystemAccentColor">#FF0078D4</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF2A8DD4</Color>
+            <Color x:Key="SystemAccentColorLight2">#FF55A9E0</Color>
+            <Color x:Key="SystemAccentColorLight3">#FF9BCBEC</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF0067B8</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF005A9E</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF004578</Color>
 
             <SolidColorBrush x:Key="WenshuPageBrush" Color="{StaticResource WenshuPageColor}" />
             <SolidColorBrush x:Key="WenshuPaneBrush" Color="{StaticResource WenshuPaneColor}" />
@@ -90,49 +91,49 @@
             <SolidColorBrush x:Key="NavigationViewItemForegroundPointerOver" Color="{StaticResource WenshuInkColor}" />
             <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="{StaticResource WenshuAccentSoftColor}" />
             <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="{StaticResource WenshuAccentSoftColor}" />
-            <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="#20C4B5A4" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="#140078D4" />
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
-            <Color x:Key="WenshuPageColor">#FF1E1F24</Color>
-            <Color x:Key="WenshuPaneColor">#FF23242A</Color>
-            <Color x:Key="WenshuCardColor">#FF26272E</Color>
-            <Color x:Key="WenshuFieldColor">#FF2C2D35</Color>
-            <Color x:Key="WenshuInkColor">#FFE8E9EE</Color>
-            <Color x:Key="WenshuInkSecondaryColor">#FF9AA1AD</Color>
-            <Color x:Key="WenshuInkTertiaryColor">#FF6B7280</Color>
-            <Color x:Key="WenshuStrokeColor">#FF33353D</Color>
-            <Color x:Key="WenshuStrokeStrongColor">#FF3E404A</Color>
-            <Color x:Key="WenshuAccentColor">#FF0A84FF</Color>
-            <Color x:Key="WenshuAccentHoverColor">#FF409CFF</Color>
-            <Color x:Key="WenshuAccentSoftColor">#FF332E52</Color>
-            <Color x:Key="WenshuDangerColor">#FFE5484D</Color>
-            <Color x:Key="WenshuSuccessColor">#FF4CC38A</Color>
-            <Color x:Key="WenshuWarningColor">#FFE0A458</Color>
-            <Color x:Key="WenshuEditorBgColor">#FF1B1C20</Color>
-            <Color x:Key="WenshuEditorTextColor">#FFD6D6D8</Color>
-            <Color x:Key="WenshuMonogramColor">#FF2C2D45</Color>
-            <Color x:Key="WenshuHairlineColor">#D833353D</Color>
+            <Color x:Key="WenshuPageColor">#FF1E1E1E</Color>
+            <Color x:Key="WenshuPaneColor">#FF252526</Color>
+            <Color x:Key="WenshuCardColor">#FF2D2D30</Color>
+            <Color x:Key="WenshuFieldColor">#FF3C3C3C</Color>
+            <Color x:Key="WenshuInkColor">#FFCCCCCC</Color>
+            <Color x:Key="WenshuInkSecondaryColor">#FF9D9D9D</Color>
+            <Color x:Key="WenshuInkTertiaryColor">#FF6D6D6D</Color>
+            <Color x:Key="WenshuStrokeColor">#FF3E3E42</Color>
+            <Color x:Key="WenshuStrokeStrongColor">#FF4D4D50</Color>
+            <Color x:Key="WenshuAccentColor">#FF2A8DD4</Color>
+            <Color x:Key="WenshuAccentHoverColor">#FF3AA0E8</Color>
+            <Color x:Key="WenshuAccentSoftColor">#FF093A5E</Color>
+            <Color x:Key="WenshuDangerColor">#FFF14B8A</Color>
+            <Color x:Key="WenshuSuccessColor">#FF4EC9B0</Color>
+            <Color x:Key="WenshuWarningColor">#FFCE9178</Color>
+            <Color x:Key="WenshuEditorBgColor">#FF1E1E1E</Color>
+            <Color x:Key="WenshuEditorTextColor">#FFD4D4D4</Color>
+            <Color x:Key="WenshuMonogramColor">#FF094771</Color>
+            <Color x:Key="WenshuHairlineColor">#D83E3E42</Color>
 
-            <Color x:Key="WenshuGraphKinColor">#FF7A9A86</Color>
-            <Color x:Key="WenshuGraphLoveColor">#FFC48492</Color>
-            <Color x:Key="WenshuGraphFriendColor">#FF7A98B4</Color>
-            <Color x:Key="WenshuGraphRivalColor">#FFC47A6A</Color>
-            <Color x:Key="WenshuGraphMentorColor">#FF9A8AB8</Color>
-            <Color x:Key="WenshuGraphWorkColor">#FFD4A06A</Color>
-            <Color x:Key="WenshuGraphOtherColor">#FF9A938A</Color>
-            <Color x:Key="WenshuGraphHeroColor">#FFD4B46A</Color>
-            <Color x:Key="WenshuGraphVillainColor">#FFC07068</Color>
-            <Color x:Key="WenshuGraphSupportColor">#FF7A8A98</Color>
-            <Color x:Key="WenshuGraphNodeStrokeColor">#FF24201B</Color>
+            <Color x:Key="WenshuGraphKinColor">#FF4EC9B0</Color>
+            <Color x:Key="WenshuGraphLoveColor">#FFC586C0</Color>
+            <Color x:Key="WenshuGraphFriendColor">#FF9CDCFE</Color>
+            <Color x:Key="WenshuGraphRivalColor">#FFCE9178</Color>
+            <Color x:Key="WenshuGraphMentorColor">#FF9B9BF0</Color>
+            <Color x:Key="WenshuGraphWorkColor">#FFDCDCAA</Color>
+            <Color x:Key="WenshuGraphOtherColor">#FF9D9D9D</Color>
+            <Color x:Key="WenshuGraphHeroColor">#FFD7BA7D</Color>
+            <Color x:Key="WenshuGraphVillainColor">#FFF14B8A</Color>
+            <Color x:Key="WenshuGraphSupportColor">#FF569CD6</Color>
+            <Color x:Key="WenshuGraphNodeStrokeColor">#FF2D2D30</Color>
 
-            <Color x:Key="SystemAccentColor">#FF8B8BF0</Color>
-            <Color x:Key="SystemAccentColorLight1">#FF9D9DF5</Color>
-            <Color x:Key="SystemAccentColorLight2">#FFB3B3F8</Color>
-            <Color x:Key="SystemAccentColorLight3">#FFD8D8FC</Color>
-            <Color x:Key="SystemAccentColorDark1">#FF7676DB</Color>
-            <Color x:Key="SystemAccentColorDark2">#FF5E5EBB</Color>
-            <Color x:Key="SystemAccentColorDark3">#FF3D3D7E</Color>
+            <Color x:Key="SystemAccentColor">#FF2A8DD4</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF3AA0E8</Color>
+            <Color x:Key="SystemAccentColorLight2">#FF61B4EA</Color>
+            <Color x:Key="SystemAccentColorLight3">#FFA3D4F4</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF0078D4</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF005A9E</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF004578</Color>
 
             <SolidColorBrush x:Key="WenshuPageBrush" Color="{StaticResource WenshuPageColor}" />
             <SolidColorBrush x:Key="WenshuPaneBrush" Color="{StaticResource WenshuPaneColor}" />
@@ -174,25 +175,26 @@
             <SolidColorBrush x:Key="NavigationViewItemForegroundPointerOver" Color="{StaticResource WenshuInkColor}" />
             <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="{StaticResource WenshuAccentSoftColor}" />
             <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="{StaticResource WenshuAccentSoftColor}" />
-            <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="#22C9A078" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundPointerOver" Color="#140078D4" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
-    <FontFamily x:Key="WenshuDisplayFont">FangSong, STFangsong, KaiTi, SimSun, Georgia, serif</FontFamily>
-    <FontFamily x:Key="WenshuUiFont">Segoe UI Variable, Microsoft YaHei UI, Microsoft YaHei, sans-serif</FontFamily>
+    <!-- Fluent / VS 排版：界面与标题统一无衬线，去掉书法装饰 -->
+    <FontFamily x:Key="WenshuDisplayFont">Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, sans-serif</FontFamily>
+    <FontFamily x:Key="WenshuUiFont">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei, sans-serif</FontFamily>
 
-    <x:Double x:Key="WenshuPaneWidth">252</x:Double>
-    <CornerRadius x:Key="WenshuCardRadius">14</CornerRadius>
-    <CornerRadius x:Key="WenshuControlRadius">8</CornerRadius>
-    <Thickness x:Key="WenshuCardPadding">24</Thickness>
-    <Thickness x:Key="WenshuPagePadding">28,12,32,28</Thickness>
+    <x:Double x:Key="WenshuPaneWidth">240</x:Double>
+    <CornerRadius x:Key="WenshuCardRadius">2</CornerRadius>
+    <CornerRadius x:Key="WenshuControlRadius">2</CornerRadius>
+    <Thickness x:Key="WenshuCardPadding">16</Thickness>
+    <Thickness x:Key="WenshuPagePadding">20,12,24,20</Thickness>
 
-    <!-- Typography -->
+    <!-- Typography：紧凑、层级靠字重与灰度而非字号夸张 -->
     <Style x:Key="WenshuBrandTextStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource WenshuDisplayFont}" />
-        <Setter Property="FontSize" Value="26" />
-        <Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="CharacterSpacing" Value="220" />
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="CharacterSpacing" Value="0" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
     </Style>
 
@@ -200,150 +202,166 @@
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="CharacterSpacing" Value="140" />
+        <Setter Property="CharacterSpacing" Value="20" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkTertiaryBrush}" />
     </Style>
 
     <Style x:Key="WenshuPageTitleStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource WenshuDisplayFont}" />
-        <Setter Property="FontSize" Value="28" />
-        <Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="CharacterSpacing" Value="48" />
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="CharacterSpacing" Value="0" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
     </Style>
 
     <Style x:Key="WenshuSectionTitleStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource WenshuDisplayFont}" />
-        <Setter Property="FontSize" Value="18" />
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
     </Style>
 
     <Style x:Key="WenshuSubtitleStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="LineHeight" Value="22" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="LineHeight" Value="18" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkSecondaryBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
     <Style x:Key="WenshuBodyStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
-        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
     </Style>
 
     <Style x:Key="WenshuCaptionStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="11" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkSecondaryBrush}" />
     </Style>
 
     <Style x:Key="WenshuToolbarTitleStyle" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource WenshuDisplayFont}" />
-        <Setter Property="FontSize" Value="20" />
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- Surfaces -->
+    <!-- Surfaces：2px 圆角、细边框、无阴影 -->
     <Style x:Key="WenshuCardStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource WenshuCardBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="14" />
-        <Setter Property="Padding" Value="24" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Padding" Value="16" />
     </Style>
 
     <Style x:Key="WenshuSoftCardStyle" TargetType="Border" BasedOn="{StaticResource WenshuCardStyle}">
-        <Setter Property="Padding" Value="18" />
+        <Setter Property="Padding" Value="12" />
     </Style>
 
-    <!-- Controls -->
+    <!-- Controls：紧凑 32px 高度 -->
     <Style x:Key="WenshuTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
+        <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
         <Setter Property="Background" Value="{ThemeResource WenshuFieldBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="MinHeight" Value="36" />
-        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="8,5" />
     </Style>
     <Style TargetType="TextBox" BasedOn="{StaticResource WenshuTextBoxStyle}" />
 
     <Style x:Key="WenshuTitleTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource WenshuTextBoxStyle}">
         <Setter Property="FontFamily" Value="{StaticResource WenshuDisplayFont}" />
-        <Setter Property="FontSize" Value="26" />
-        <Setter Property="MinHeight" Value="56" />
-        <Setter Property="Padding" Value="12,10" />
+        <Setter Property="FontSize" Value="20" />
+        <Setter Property="MinHeight" Value="44" />
+        <Setter Property="Padding" Value="10,8" />
     </Style>
 
     <Style x:Key="WenshuComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}">
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
+        <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
         <Setter Property="Background" Value="{ThemeResource WenshuFieldBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="MinHeight" Value="32" />
     </Style>
     <Style TargetType="ComboBox" BasedOn="{StaticResource WenshuComboBoxStyle}" />
 
     <Style x:Key="WenshuButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Padding" Value="14,8" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="MinHeight" Value="32" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
     </Style>
     <Style TargetType="Button" BasedOn="{StaticResource WenshuButtonStyle}" />
 
     <Style x:Key="WenshuAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Padding" Value="16,8" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="MinHeight" Value="32" />
     </Style>
 
     <Style x:Key="WenshuToolbarButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Padding" Value="12,8" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Padding" Value="10,6" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
     </Style>
 
     <Style x:Key="WenshuQuietButtonStyle" TargetType="Button" BasedOn="{StaticResource WenshuToolbarButtonStyle}">
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkSecondaryBrush}" />
-        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="Padding" Value="8,5" />
     </Style>
 
     <Style x:Key="WenshuDangerButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Padding" Value="12,7" />
+        <Setter Property="CornerRadius" Value="2" />
+        <Setter Property="Padding" Value="10,6" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuDangerBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
     </Style>
 
     <Style x:Key="WenshuIconButtonStyle" TargetType="Button" BasedOn="{StaticResource WenshuQuietButtonStyle}">
-        <Setter Property="Padding" Value="8" />
-        <Setter Property="Width" Value="36" />
-        <Setter Property="Height" Value="36" />
+        <Setter Property="Padding" Value="6" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
     </Style>
 
     <Style TargetType="CheckBox" BasedOn="{StaticResource DefaultCheckBoxStyle}">
         <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
+        <Setter Property="FontSize" Value="13" />
         <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
     </Style>
 
     <Style x:Key="WenshuListViewItemStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="Padding" Value="10,8" />
-        <Setter Property="Margin" Value="0,0,0,4" />
+        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="Margin" Value="0,0,0,2" />
         <Setter Property="MinHeight" Value="0" />
-        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="CornerRadius" Value="2" />
+    </Style>
+
+    <!-- 动态创建的 ContentDialog 统一扁平样式（基于默认模板，只覆盖排版属性） -->
+    <Style TargetType="ContentDialog" BasedOn="{StaticResource DefaultContentDialogStyle}">
+        <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Foreground" Value="{ThemeResource WenshuInkBrush}" />
     </Style>
 
     <!-- WinUI 3 未为 ListView / NavigationViewItem 提供 Default*Style 键，

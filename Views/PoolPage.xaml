@@ -188,7 +188,7 @@
                                                     Background="{ThemeResource WenshuPaneBrush}"
                                                     BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="9">
+                                                    CornerRadius="2">
                                                     <TextBlock FontSize="11" Foreground="{ThemeResource WenshuInkSecondaryBrush}" Text="{x:Bind}" />
                                                 </Border>
                                             </DataTemplate>
@@ -276,7 +276,7 @@
                                                     Background="{ThemeResource WenshuPaneBrush}"
                                                     BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="9">
+                                                    CornerRadius="2">
                                                     <TextBlock
                                                         FontSize="11"
                                                         Foreground="{ThemeResource WenshuInkSecondaryBrush}"
@@ -313,7 +313,7 @@
                                                     Background="{ThemeResource WenshuPaneBrush}"
                                                     BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="9">
+                                                    CornerRadius="2">
                                                     <TextBlock FontSize="11" Foreground="{ThemeResource WenshuInkSecondaryBrush}" Text="{x:Bind}" />
                                                 </Border>
                                             </DataTemplate>
@@ -398,7 +398,7 @@
                                                     Padding="8,2"
                                                     BorderBrush="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexToBrush}}"
                                                     BorderThickness="1"
-                                                    CornerRadius="9">
+                                                    CornerRadius="2">
                                                     <TextBlock
                                                         FontSize="11"
                                                         Foreground="{x:Bind Color, Mode=OneWay, Converter={StaticResource HexToBrush}}"
@@ -409,7 +409,7 @@
                                                     Background="{ThemeResource WenshuPaneBrush}"
                                                     BorderBrush="{ThemeResource WenshuStrokeStrongBrush}"
                                                     BorderThickness="1"
-                                                    CornerRadius="9">
+                                                    CornerRadius="2">
                                                     <TextBlock
                                                         FontSize="11"
                                                         Foreground="{ThemeResource WenshuInkSecondaryBrush}"

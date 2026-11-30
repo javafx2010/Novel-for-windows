@@ -446,7 +446,17 @@ public sealed partial class DesignDrawer : UserControl
         };
         UpdateAvatarPreview(current, _avatar);
         root.Children.Add(current);
-        root.Children.Add(Label("内置头像（写实 / 插画）· 点击更换"));
+
+        // 头像网格收纳进选择器，默认收起；点当前头像或标题即可展开
+        var expander = new Expander
+        {
+            Header = "内置头像（写实人物 / 写实动物 / 插画）· 点击展开",
+            IsExpanded = false,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        };
+        current.PointerPressed += (_, _) => expander.IsExpanded = true;
+        root.Children.Add(expander);
 
         var grid = new StackPanel { Spacing = 6 };
         foreach (var group in new[] { AvatarCatalog.RealisticPeopleGroup, AvatarCatalog.RealisticAnimalGroup, AvatarCatalog.ImageGroup })
@@ -494,6 +504,7 @@ public sealed partial class DesignDrawer : UserControl
                 {
                     _avatar = item.Id;
                     UpdateAvatarPreview(current, _avatar);
+                    expander.IsExpanded = false;
                     foreach (var other in grid.Children.OfType<StackPanel>()
                                  .SelectMany(p => p.Children.OfType<Button>()))
                     {
@@ -506,7 +517,7 @@ public sealed partial class DesignDrawer : UserControl
                 n++;
             }
         }
-        root.Children.Add(grid);
+        expander.Content = grid;
         return root;
     }
 

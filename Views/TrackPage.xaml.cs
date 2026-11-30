@@ -100,8 +100,9 @@ namespace Novel.Views
         private readonly List<(Canvas Layer, double Height)> _gridLayers = new();
         private CursorCanvas? _rulerCanvas;
 
-        // 轨道锁定：点击已有角色的轨道后，人物池只允许该人物；保存轨道头引用以便局部刷新高亮
+        // 轨道锁定：点击已有角色的轨道后，人物池只允许该人物；保存轨道头 / 整行引用以便局部刷新高亮
         private readonly Dictionary<TrackLane, Border> _laneHeads = new();
+        private readonly Dictionary<TrackLane, Border> _laneCells = new();
         private long _laneDragEndTick;
 
         // 播放头
@@ -439,6 +440,7 @@ namespace Novel.Views
             _panLayer = null;
             _panning = false;
             _laneHeads.Clear();
+            _laneCells.Clear();
             _gridLayers.Clear();
             _rulerCanvas = null;
 
@@ -1780,6 +1782,7 @@ namespace Novel.Views
                 BorderThickness = new Thickness(0, 0, 0, 1),
                 Child = canvas,
             };
+            _laneCells[lane] = cell;
             AddRightCell(row, cell);
         }
 
@@ -2158,6 +2161,17 @@ namespace Novel.Views
                 head.BorderThickness = on
                     ? new Thickness(0, 0, 2, 2)
                     : new Thickness(0, 0, 1, 1);
+            }
+            foreach (var (lane, cell) in _laneCells)
+            {
+                var on = active is Guid v && !lane.Unbound && lane.CharId == v;
+                cell.Background = on
+                    ? Res("WenshuAccentSoftBrush")
+                    : new SolidColorBrush(GColors.Transparent);
+                cell.BorderBrush = Res(on ? "WenshuAccentBrush" : "WenshuStrokeBrush");
+                cell.BorderThickness = on
+                    ? new Thickness(0, 0, 2, 2)
+                    : new Thickness(0, 0, 0, 1);
             }
         }
 
@@ -2977,6 +2991,7 @@ namespace Novel.Views
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 59, 48)),
                 IsHitTestVisible = false,
+                Visibility = Visibility.Collapsed, // 标尺顶部改用抓握把手
             };
             Canvas.SetTop(_playheadMarker, -3);
             overlay.Children.Add(_playheadMarker);
@@ -3028,6 +3043,28 @@ namespace Novel.Views
             _playheadHit.PointerMoved += OnPlayheadMoved;
             _playheadHit.PointerReleased += OnPlayheadReleased;
             _playheadHit.PointerCanceled += OnPlayheadReleased;
+            // 标尺上的抓握把手：随命中层一起移动，点住把手即可拖动播放头
+            var grip = new Border
+            {
+                Width = 12,
+                Height = 12,
+                Margin = new Thickness(0, 3, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Top,
+                CornerRadius = new CornerRadius(2),
+                Background = Res("WenshuAccentBrush"),
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = "⋮",
+                    FontSize = 10,
+                    LineHeight = 12,
+                    Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            _playheadHit.Children.Add(grip);
             // 14px 命中层盖在场景带上，转发右键以免这一小段无法添加场景
             _playheadHit.RightTapped += (_, e) =>
             {

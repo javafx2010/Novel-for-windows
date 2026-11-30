@@ -14,16 +14,13 @@ namespace Novel
     {
         public MainViewModel ViewModel => App.MainViewModel;
 
-        private bool _darkTheme;
 
         public MainPage()
         {
             InitializeComponent();
 
-            // 从偏好库恢复界面状态（夜间模式 / 上次视图）
-            var prefs = PreferencesService.Current;
-            _darkTheme = prefs.IsDarkTheme;
-            if (_darkTheme) RootGrid.RequestedTheme = ElementTheme.Dark;
+            // 固定浅色工作区，与标题栏按钮及整体 VS Light 风格保持一致
+            RootGrid.RequestedTheme = ElementTheme.Light;
 
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
             ViewFrame.Navigate(typeof(Views.TrackPage));
@@ -708,16 +705,6 @@ namespace Novel
                 XamlRoot = App.Window.Content.XamlRoot,
                 Content = new TextBlock { TextWrapping = TextWrapping.Wrap, Text = message },
             }.ShowAsync();
-        }
-
-        // ———— 夜间模式 ————
-
-        private void OnToggleTheme(object sender, RoutedEventArgs e)
-        {
-            _darkTheme = !_darkTheme;
-            RootGrid.RequestedTheme = _darkTheme ? ElementTheme.Dark : ElementTheme.Light;
-            PreferencesService.Current.IsDarkTheme = _darkTheme;
-            PreferencesService.Save();
         }
 
         // ———— 统计 ————
