@@ -11,7 +11,7 @@ using GColors = Microsoft.UI.Colors;
 
 namespace Novel.Views
 {
-    /// <summary>人物关系图：可拖拽节点 + 点击关系条目高亮。</summary>
+    /// <summary>人物关系图：可拖拽节点 + 头像边缘触点牵线建关系 + 点击关系条目高亮。</summary>
     public sealed partial class RelationsPage : Page
     {
         public MainViewModel ViewModel => App.MainViewModel;
@@ -153,7 +153,7 @@ namespace Novel.Views
         {
             var baseText = IsEventMode
                 ? "方形节点为事件，圆形节点为人物 · 右键节点查看详情 · 右键画布新建人物"
-                : "右键画布新建人物 · 右键人物牵出连线建立关系 · 右键连线编辑关系";
+                : "右键画布新建人物 · 从头像边缘圆点牵出连线建立关系 · 点击关系标签编辑 / ✕ 删除";
             var scope = ViewModel.RelFilterLabel;
             RelSub.Text = scope == "全部范围" ? baseText : baseText + " · 当前范围：" + scope;
         }
@@ -171,8 +171,10 @@ namespace Novel.Views
 
         private void BuildGraph()
         {
-            if (_linkPreview is not null) CancelLink();   // 重绘会清掉预览线
+            if (_linkSource is not null) CancelLink();   // 重绘会清掉预览线
             Graph.Children.Clear();
+            _shownCharacters.Clear();
+            _linkPorts.Clear();
 
             if (IsEventMode)
             {
@@ -220,7 +222,7 @@ namespace Novel.Views
                 }
                 Graph.Children.Add(line);
 
-                // 连线中点的关系标签
+                // 连线中点的关系标签：点击直接编辑，✕ 直接删除，右键更多操作
                 var midX = (from.X + to.X) / 2;
                 var midY = (from.Y + to.Y) / 2;
                 var label = new Border
@@ -229,21 +231,59 @@ namespace Novel.Views
                     BorderBrush = new SolidColorBrush(color),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(11),
-                    Padding = new Thickness(8, 3, 8, 4),
+                    Padding = new Thickness(8, 3, 4, 4),
                     Opacity = dimmed ? 0.25 : 1,
                     Tag = "graph-node",
                 };
-                label.Child = new TextBlock
+                var labelRow = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                labelRow.Children.Add(new TextBlock
                 {
                     Text = relation.Name,
                     FontSize = 10.5,
                     Foreground = new SolidColorBrush(color),
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+                var deleteButton = new Button
+                {
+                    Content = "✕",
+                    FontSize = 9,
+                    Width = 16,
+                    Height = 16,
+                    MinWidth = 0,
+                    MinHeight = 0,
+                    Padding = new Thickness(0),
+                    BorderThickness = new Thickness(0),
+                    Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),
+                    Foreground = new SolidColorBrush(color),
+                    CornerRadius = new CornerRadius(8),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                ToolTipService.SetToolTip(deleteButton, "删除该关系");
+                deleteButton.PointerEntered += (_, _) =>
+                    deleteButton.Foreground = new SolidColorBrush(Color.FromArgb(255, 220, 53, 69));
+                deleteButton.PointerExited += (_, _) =>
+                    deleteButton.Foreground = new SolidColorBrush(color);
+                deleteButton.Click += (_, _) => ViewModel.DeleteRelationCommand.Execute(relation);
+                labelRow.Children.Add(deleteButton);
+                label.Child = labelRow;
+                ToolTipService.SetToolTip(label, "点击编辑关系 · ✕ 删除 · 右键更多");
+                label.Tapped += (_, e) =>
+                {
+                    if (IsInSubtree(e.OriginalSource as DependencyObject, deleteButton)) return;
+                    ViewModel.EditRelationCommand.Execute(relation);
+                    e.Handled = true;
                 };
                 Canvas.SetLeft(label, midX);
                 Canvas.SetTop(label, midY - 10);
                 Canvas.SetZIndex(label, 1);
                 label.DataContext = relation;
                 label.RightTapped += OnRelationLabelRightTapped;
+                label.Loaded += (_, _) => Canvas.SetLeft(label, midX - label.ActualWidth / 2);
                 Graph.Children.Add(label);
             }
 
@@ -408,7 +448,50 @@ namespace Novel.Views
             circleGrid.Children.Add(Services.AvatarCatalog.IsImageAvatar(character.Avatar)
                 ? new Ellipse { Fill = Services.AvatarCatalog.ImageBrushOf(character.Avatar, 124) }
                 : nameText);
+
+            // 头像圆周四向触点：按住拖到另一个人物即可建立关系（仅人物 ⇄ 人物模式）
+            if (!IsEventMode)
+            {
+                for (var dir = 0; dir < 4; dir++)
+                {
+                    var port = new Ellipse
+                    {
+                        Width = 9,
+                        Height = 9,
+                        Fill = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
+                        Stroke = ThemeBrush("WenshuAccentBrush")
+                            ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212)),
+                        StrokeThickness = 1.5,
+                        Tag = new LinkPortTag(character, dir),
+                        HorizontalAlignment = dir switch
+                        {
+                            1 => HorizontalAlignment.Right,
+                            3 => HorizontalAlignment.Left,
+                            _ => HorizontalAlignment.Center,
+                        },
+                        VerticalAlignment = dir switch
+                        {
+                            0 => VerticalAlignment.Top,
+                            2 => VerticalAlignment.Bottom,
+                            _ => VerticalAlignment.Center,
+                        },
+                        Margin = dir switch
+                        {
+                            0 => new Thickness(0, -5, 0, 0),
+                            1 => new Thickness(0, 0, -5, 0),
+                            2 => new Thickness(0, 0, 0, -5),
+                            _ => new Thickness(-5, 0, 0, 0),
+                        },
+                    };
+                    ToolTipService.SetToolTip(port, "按住拖到另一个人物头像：建立关系");
+                    port.PointerEntered += (_, _) => SetPortHover(port, true);
+                    port.PointerExited += (_, _) => SetPortHover(port, false);
+                    circleGrid.Children.Add(port);
+                    _linkPorts.Add(port);
+                }
+            }
             node.Children.Add(circleGrid);
+            _shownCharacters.Add(character);
 
             if (!string.IsNullOrWhiteSpace(character.RoleGenderText))
             {
@@ -451,7 +534,8 @@ namespace Novel.Views
             var index = 0;
             foreach (var child in Graph.Children)
             {
-                if (child is Line line && index < ViewModel.Relationships.Count)
+                if (child is Line line && line.Tag as string != "link-preview"
+                    && index < ViewModel.Relationships.Count)
                 {
                     var relation = ViewModel.Relationships[index];
                     if (relation.FromId == character.Id)
@@ -525,14 +609,18 @@ namespace Novel.Views
             if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
                 && !point.Properties.IsLeftButtonPressed) return;
 
-            if (_linkSource is not null)
+            // 遗留的牵线状态先清理，避免与新一轮拖动冲突
+            if (_linkSource is not null) CancelLink();
+
+            // 从头像边缘触点按下：进入拖拽牵线，不再启动节点拖动
+            if (TryHitLinkPort(e.OriginalSource as DependencyObject, out var port) && port is not null)
             {
-                // 牵线模式：点击目标人物完成，点击其它位置取消
-                var source = _linkSource;
-                var targetHit = HitTestGraph(e.OriginalSource as DependencyObject, out _, out var target);
-                CancelLink();
-                if (targetHit == GraphHit.Character && target is not null && target.Id != source.Id)
-                    UiShell.RelationBetween(source.Id, target.Id);
+                var off = PortOffset(port.Direction);
+                BeginLinkFrom(port.Character,
+                    new Windows.Foundation.Point(port.Character.X + off.X, port.Character.Y + off.Y));
+                _linkPointerId = e.Pointer.PointerId;
+                _linkMoved = false;
+                GraphViewport.CapturePointer(e.Pointer);
                 e.Handled = true;
                 return;
             }
@@ -565,7 +653,11 @@ namespace Novel.Views
             var p = e.GetCurrentPoint(GraphViewport).Position;
             if (_linkSource is not null)
             {
+                if (e.Pointer.PointerId != _linkPointerId) { e.Handled = true; return; }
+                _linkMoved = true;
                 UpdateLinkPreview(p);
+                var target = HitCharacterAt(p);
+                SetLinkHover(target is not null && target.Id != _linkSource.Id ? target : null);
                 e.Handled = true;
                 return;
             }
@@ -581,8 +673,27 @@ namespace Novel.Views
             e.Handled = true;
         }
 
-        private void EndInteraction(PointerRoutedEventArgs e)
+        private void EndInteraction(PointerRoutedEventArgs e, bool commit)
         {
+            // 触点牵线：松开时按坐标命中目标人物，建立关系；取消 / 未拖动则只清理预览
+            if (_linkSource is not null && e.Pointer.PointerId == _linkPointerId)
+            {
+                var source = _linkSource;
+                var p = e.GetCurrentPoint(GraphViewport).Position;
+                var target = commit && _linkMoved ? HitCharacterAt(p) : null;
+                CancelLink();
+                try
+                {
+                    if (GraphViewport.PointerCaptures.Any(x => x.PointerId == _linkPointerId))
+                        GraphViewport.ReleasePointerCapture(e.Pointer);
+                }
+                catch (System.Runtime.InteropServices.COMException) { }
+                e.Handled = true;
+                if (target is not null && target.Id != source.Id)
+                    UiShell.RelationBetween(source.Id, target.Id);
+                return;
+            }
+
             var wasDragging = _dragNode is not null;
             var wasPanning = _panning;
             DragLog($"release drag={wasDragging} pan={wasPanning} name={_dragCharacter?.Name ?? "-"} X={_dragCharacter?.X:F0} Y={_dragCharacter?.Y:F0}");
@@ -598,9 +709,9 @@ namespace Novel.Views
             if (wasDragging) BuildGraph();   // 重建以同步关系标签位置
         }
 
-        private void OnViewportPointerReleased(object sender, PointerRoutedEventArgs e) => EndInteraction(e);
+        private void OnViewportPointerReleased(object sender, PointerRoutedEventArgs e) => EndInteraction(e, true);
 
-        private void OnViewportPointerCanceled(object sender, PointerRoutedEventArgs e) => EndInteraction(e);
+        private void OnViewportPointerCanceled(object sender, PointerRoutedEventArgs e) => EndInteraction(e, false);
 
         private void OnViewportPointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
@@ -808,9 +919,22 @@ namespace Novel.Views
             }
         }
 
+        private const string DefaultGraphHint =
+            "拖动空白处平移 · 右键画布新建人物 · 头像圆点牵线 · 点关系标签编辑 / ✕ 删除 · 滚轮缩放";
+
         private Windows.Foundation.Point? _pendingCreatePoint;
+        private readonly List<Character> _shownCharacters = new();
+        private readonly List<Ellipse> _linkPorts = new();
+
+        // 头像边缘触点牵线：源人物、指针、预览线、目标高亮圈
         private Character? _linkSource;
         private Line? _linkPreview;
+        private Ellipse? _linkHoverRing;
+        private uint _linkPointerId;
+        private bool _linkMoved;
+
+        /// <summary>触点标记：所属人物 + 圆周方向（0 上 / 1 右 / 2 下 / 3 左）。</summary>
+        private sealed record LinkPortTag(Character Character, int Direction);
 
         private void OnCharacterCreated(Character character)
         {
@@ -840,29 +964,18 @@ namespace Novel.Views
             e.Handled = true;
         }
 
-        /// <summary>人物节点右键：牵线建关系 / 角色设计 / 已有关系编辑。</summary>
+        /// <summary>人物节点右键：角色设计 / 参演关联；关系编辑与删除在连线标签上直接进行。</summary>
         private void OnNodeRightTapped(object sender, RightTappedRoutedEventArgs e)
         {
+            if (_linkSource is not null) { CancelLink(); e.Handled = true; return; }
             if (sender is not FrameworkElement fe || fe.DataContext is not Character character) return;
-            var items = new List<CtxItem>
-            {
-                new("➕ 牵出连线建立关系", () => BeginLinkFrom(character)),
-                new("📇 打开角色设计", () => UiShell.Design(character)),
-                new("🔗 编辑参演关联", () => UiShell.Vm.LinkCharacterCommand.Execute(character)),
-            };
-            var relations = ViewModel.Relationships
-                .Where(r => r.FromId == character.Id || r.ToId == character.Id).ToList();
-            if (relations.Count > 0)
-            {
-                items.Add(CtxItem.Line());
-                foreach (var relation in relations.Take(8))
-                    items.Add(new CtxItem("✏️ " + relation.Name, () => ViewModel.EditRelationCommand.Execute(relation)));
-            }
-            ContextMenuService.Show(fe, e.GetPosition(fe), character.Name, items.ToArray());
+            ContextMenuService.Show(fe, e.GetPosition(fe), character.Name,
+                new CtxItem("📇 打开角色设计", () => UiShell.Design(character)),
+                new CtxItem("🔗 编辑参演关联", () => UiShell.Vm.LinkCharacterCommand.Execute(character)));
             e.Handled = true;
         }
 
-        /// <summary>关系标签右键：编辑 / 聚焦 / 删除。</summary>
+        /// <summary>关系标签右键：编辑 / 聚焦 / 删除（标签本身已支持单击编辑与 ✕ 删除）。</summary>
         private void OnRelationLabelRightTapped(object sender, RightTappedRoutedEventArgs e)
         {
             if (sender is not FrameworkElement fe || fe.DataContext is not Relationship relation) return;
@@ -888,40 +1001,133 @@ namespace Novel.Views
             e.Handled = true;
         }
 
-        /// <summary>进入牵线模式：预览线跟随鼠标，点击目标人物完成关系创建。</summary>
-        private void BeginLinkFrom(Character source)
+        /// <summary>从触点进入拖拽牵线：预览线起点固定在触点，终点跟随指针。</summary>
+        private void BeginLinkFrom(Character source, Windows.Foundation.Point start)
         {
             CancelLink();
             _linkSource = source;
             _linkPreview = new Line
             {
-                X1 = source.X,
-                Y1 = source.Y,
-                X2 = source.X,
-                Y2 = source.Y,
-                Stroke = new SolidColorBrush(Color.FromArgb(255, 231, 76, 60)),
+                X1 = start.X,
+                Y1 = start.Y,
+                X2 = start.X,
+                Y2 = start.Y,
+                Stroke = ThemeBrush("WenshuAccentBrush")
+                    ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212)),
                 StrokeThickness = 2.5,
                 StrokeDashArray = new DoubleCollection { 5, 3 },
                 IsHitTestVisible = false,
+                Tag = "link-preview",
             };
             Canvas.SetZIndex(_linkPreview, 5);
             Graph.Children.Add(_linkPreview);
-            GraphHintText.Text = "牵线中：点击目标人物完成关系创建 · 右键空白处取消";
+            GraphHintText.Text = "牵线中：拖到目标人物头像上松开建立关系 · 右键取消";
         }
 
         private void CancelLink()
         {
             if (_linkPreview is not null) Graph.Children.Remove(_linkPreview);
+            if (_linkHoverRing is not null) Graph.Children.Remove(_linkHoverRing);
             _linkPreview = null;
+            _linkHoverRing = null;
             _linkSource = null;
-            GraphHintText.Text = "拖动空白处平移 · 右键画布新建人物 · 右键人物牵线 · 滚轮缩放";
+            _linkMoved = false;
+            foreach (var port in _linkPorts) SetPortHover(port, false);
+            GraphHintText.Text = DefaultGraphHint;
         }
 
         private void UpdateLinkPreview(Windows.Foundation.Point screen)
         {
-            if (_linkSource is null || _linkPreview is null) return;
+            if (_linkPreview is null) return;
             _linkPreview.X2 = (screen.X - GraphTransform.TranslateX) / _zoom;
             _linkPreview.Y2 = (screen.Y - GraphTransform.TranslateY) / _zoom;
+        }
+
+        /// <summary>判断命中元素是否位于指定元素子树内（避免点删除按钮时冒泡触发编辑）。</summary>
+        private static bool IsInSubtree(DependencyObject? source, DependencyObject root)
+        {
+            while (source is not null)
+            {
+                if (ReferenceEquals(source, root)) return true;
+                source = VisualTreeHelper.GetParent(source);
+            }
+            return false;
+        }
+
+        /// <summary>沿元素父链查找头像边缘触点（不越过人物节点）。</summary>
+        private static bool TryHitLinkPort(DependencyObject? source, out LinkPortTag? port)
+        {
+            port = null;
+            while (source is not null)
+            {
+                if (source is FrameworkElement fe)
+                {
+                    if (fe.Tag is LinkPortTag tag) { port = tag; return true; }
+                    if (fe.Tag as string == "graph-node") break;
+                }
+                source = VisualTreeHelper.GetParent(source);
+            }
+            return false;
+        }
+
+        /// <summary>圆周方向 → 相对人物中心的偏移（头像半径 31）。</summary>
+        private static Windows.Foundation.Point PortOffset(int dir) => dir switch
+        {
+            0 => new Windows.Foundation.Point(0, -31),
+            1 => new Windows.Foundation.Point(31, 0),
+            2 => new Windows.Foundation.Point(0, 31),
+            _ => new Windows.Foundation.Point(-31, 0),
+        };
+
+        /// <summary>按画布逻辑坐标命中人物节点（圆形容差，后绘制的优先）。</summary>
+        private Character? HitCharacterAt(Windows.Foundation.Point screen)
+        {
+            var x = (screen.X - GraphTransform.TranslateX) / _zoom;
+            var y = (screen.Y - GraphTransform.TranslateY) / _zoom;
+            for (var i = _shownCharacters.Count - 1; i >= 0; i--)
+            {
+                var c = _shownCharacters[i];
+                var dx = x - c.X;
+                var dy = y - c.Y;
+                if (dx * dx + dy * dy <= 42 * 42) return c;
+            }
+            return null;
+        }
+
+        /// <summary>牵线时的目标人物高亮圈。</summary>
+        private void SetLinkHover(Character? target)
+        {
+            if (target is null)
+            {
+                if (_linkHoverRing is not null) Graph.Children.Remove(_linkHoverRing);
+                _linkHoverRing = null;
+                return;
+            }
+            if (_linkHoverRing is null)
+            {
+                _linkHoverRing = new Ellipse
+                {
+                    Width = 72,
+                    Height = 72,
+                    Stroke = ThemeBrush("WenshuAccentBrush")
+                        ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212)),
+                    StrokeThickness = 2.5,
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetZIndex(_linkHoverRing, 4);
+                Graph.Children.Add(_linkHoverRing);
+            }
+            Canvas.SetLeft(_linkHoverRing, target.X - 36);
+            Canvas.SetTop(_linkHoverRing, target.Y - 36);
+        }
+
+        private void SetPortHover(Ellipse port, bool on)
+        {
+            if (!on && _linkSource is not null) return;
+            port.Width = port.Height = on ? 12 : 9;
+            port.Fill = on
+                ? ThemeBrush("WenshuAccentBrush") ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212))
+                : ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White);
         }
     }
 }
