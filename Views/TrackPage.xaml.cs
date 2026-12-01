@@ -3246,6 +3246,7 @@ namespace Novel.Views
                     q.Length == 0
                     || c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                     || c.Role.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || c.Gender.Contains(q, StringComparison.OrdinalIgnoreCase)
                     || c.Tags.Contains(q, StringComparison.OrdinalIgnoreCase)
                     || c.Description.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
                 // 原型 6.3 / 21：三列卡片网格
@@ -3357,11 +3358,11 @@ namespace Novel.Views
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                 Foreground = Res("WenshuInkBrush"),
             });
-            if (character.Role.Length > 0)
+            if (character.RoleGenderText.Length > 0)
             {
                 nameRow.Children.Add(new TextBlock
                 {
-                    Text = character.Role,
+                    Text = character.RoleGenderText,
                     FontSize = 10,
                     Foreground = Res("WenshuInkTertiaryBrush"),
                     VerticalAlignment = VerticalAlignment.Center,

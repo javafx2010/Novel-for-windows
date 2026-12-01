@@ -33,6 +33,7 @@ public sealed partial class DesignDrawer : UserControl
     private object? _item;
     private string _color = "#5B5BD6";
     private string _avatar = "";
+    private string _gender = "";
     private string _voice = "";
     private string _bgmId = "";
     private string _previewBgmId = "";
@@ -93,6 +94,7 @@ public sealed partial class DesignDrawer : UserControl
     {
         _color = c.Color;
         _avatar = c.Avatar ?? "";
+        _gender = c.Gender ?? "";
         _voice = c.Voice ?? "";
         _chapterDraft = c.ChapterIds.ToList();
 
@@ -100,6 +102,8 @@ public sealed partial class DesignDrawer : UserControl
         Host.Children.Add(BuildAvatarPicker());
         AddField("name", "姓名", c.Name);
         AddField("role", "身份 / 定位", c.Role, "主角 · 钟表修理师");
+        AddCombo("gender", "性别", new[] { "未指定", "男", "女" },
+            _gender is "男" or "女" ? _gender : "未指定");
         AddField("tags", "标签（逗号分隔）", c.Tags);
         Host.Children.Add(Label("卡片主色"));
         Host.Children.Add(BuildPalette());
@@ -231,6 +235,8 @@ public sealed partial class DesignDrawer : UserControl
         var oldName = c.Name;
         c.Name = Text("name");
         c.Role = Text("role");
+        var gender = Combo("gender");
+        c.Gender = gender is "男" or "女" ? gender : "";
         c.Tags = Text("tags");
         c.Appearance = Text("appearance");
         c.Personality = Text("personality");
@@ -450,7 +456,7 @@ public sealed partial class DesignDrawer : UserControl
         // 头像网格收纳进选择器，默认收起；点当前头像或标题即可展开
         var expander = new Expander
         {
-            Header = "内置头像（写实人物 / 写实动物 / 插画）· 点击展开",
+            Header = "内置头像（标签分组）· 点击展开",
             IsExpanded = false,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -458,23 +464,38 @@ public sealed partial class DesignDrawer : UserControl
         current.PointerPressed += (_, _) => expander.IsExpanded = true;
         root.Children.Add(expander);
 
-        var grid = new StackPanel { Spacing = 6 };
-        foreach (var group in new[] { AvatarCatalog.RealisticPeopleGroup, AvatarCatalog.RealisticAnimalGroup, AvatarCatalog.ImageGroup })
+        var groups = AvatarCatalog.GenderedGroups().ToList();
+        int PreferredTab(string gender) => string.IsNullOrWhiteSpace(gender)
+            ? 0
+            : Math.Max(0, groups.FindIndex(g => g.Items.Any(a => a.Gender == gender)));
+        var selectedTab = PreferredTab(_gender);
+        if (AvatarCatalog.Find(_avatar) is { } currentItem)
         {
-            grid.Children.Add(new TextBlock
-            {
-                Text = group + "头像",
-                FontSize = 10.5,
-                Foreground = Brush("WenshuAccentBrush"),
-            });
+            var hit = groups.FindIndex(g => g.Items.Any(a => a.Id == currentItem.Id));
+            if (hit >= 0) selectedTab = hit;
+        }
+
+        var avatarButtons = new List<Button>();
+        var tabItems = new List<TabViewItem>();
+        var tabs = new TabView
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Background = Brush("WenshuPaneBrush"),
+            IsAddTabButtonVisible = false,
+            TabWidthMode = TabViewWidthMode.SizeToContent,
+        };
+
+        foreach (var (title, items) in groups)
+        {
+            var wrap = new StackPanel { Spacing = 4 };
             StackPanel? row = null;
             var n = 0;
-            foreach (var item in AvatarCatalog.Items.Where(a => a.Group == group))
+            foreach (var item in items)
             {
                 if (n % 9 == 0)
                 {
                     row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-                    grid.Children.Add(row);
+                    wrap.Children.Add(row);
                 }
                 var button = new Button
                 {
@@ -499,14 +520,16 @@ public sealed partial class DesignDrawer : UserControl
                     BorderThickness = new Thickness(_avatar == item.Id ? 2.5 : 1),
                     BorderBrush = _avatar == item.Id ? Brush("WenshuAccentBrush") : Brush("WenshuStrokeBrush"),
                 };
-                ToolTipService.SetToolTip(button, item.Label);
+                ToolTipService.SetToolTip(button, item.Gender.Length > 0
+                    ? $"{item.Label} · {item.Gender}"
+                    : item.Label);
+                avatarButtons.Add(button);
                 button.Click += (_, _) =>
                 {
                     _avatar = item.Id;
                     UpdateAvatarPreview(current, _avatar);
                     expander.IsExpanded = false;
-                    foreach (var other in grid.Children.OfType<StackPanel>()
-                                 .SelectMany(p => p.Children.OfType<Button>()))
+                    foreach (var other in avatarButtons)
                     {
                         var selected = (string?)other.Tag == _avatar;
                         other.BorderThickness = new Thickness(selected ? 2.5 : 1);
@@ -516,8 +539,32 @@ public sealed partial class DesignDrawer : UserControl
                 row!.Children.Add(button);
                 n++;
             }
+
+            var tab = new TabViewItem
+            {
+                Header = title,
+                FontSize = 11,
+                IsClosable = false,
+                Content = new ScrollViewer
+                {
+                    Height = 200,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Content = wrap,
+                },
+            };
+            tabItems.Add(tab);
+            tabs.TabItems.Add(tab);
         }
-        expander.Content = grid;
+
+        void SelectTab()
+        {
+            if (tabItems.Count > 0)
+                tabs.SelectedItem = tabItems[Math.Clamp(selectedTab, 0, tabItems.Count - 1)];
+        }
+        SelectTab();
+        tabs.Loaded += (_, _) => SelectTab();
+        expander.Content = tabs;
         return root;
     }
 

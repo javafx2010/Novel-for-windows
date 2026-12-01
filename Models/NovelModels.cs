@@ -107,6 +107,9 @@ namespace Novel.Models
 
         [ObservableProperty] private string _name = "新人物";
         [ObservableProperty] private string _role = "";
+
+        /// <summary>性别：空 = 未指定，男 / 女用于头像与配音辅助区分。</summary>
+        [ObservableProperty] private string _gender = "";
         [ObservableProperty] private string _description = "";
         [ObservableProperty] private string _tags = "";
 
@@ -136,6 +139,15 @@ namespace Novel.Models
             .ToArray();
 
         partial void OnTagsChanged(string value) => OnPropertyChanged(nameof(TagList));
+
+        /// <summary>卡片副标题：身份后附带性别，供角色池 / 关系图 / 人物选择器直接绑定。</summary>
+        [JsonIgnore]
+        public string RoleGenderText => Gender.Length == 0
+            ? Role
+            : Role.Length == 0 ? Gender : $"{Role} · {Gender}";
+
+        partial void OnRoleChanged(string value) => OnPropertyChanged(nameof(RoleGenderText));
+        partial void OnGenderChanged(string value) => OnPropertyChanged(nameof(RoleGenderText));
 
         /// <summary>参演章节（资源池「关联」维护）。</summary>
         public List<Guid> ChapterIds { get; set; } = new();

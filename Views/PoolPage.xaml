@@ -160,7 +160,7 @@
                                         </Border>
                                         <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="2">
                                             <TextBlock FontSize="14.5" FontWeight="Bold" Foreground="{ThemeResource WenshuInkBrush}" Text="{x:Bind Name, Mode=OneWay}" />
-                                            <TextBlock FontSize="11.5" Foreground="{ThemeResource WenshuInkSecondaryBrush}" Text="{x:Bind Role, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock FontSize="11.5" Foreground="{ThemeResource WenshuInkSecondaryBrush}" Text="{x:Bind RoleGenderText, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                             <Button Click="OnCharDesign" Style="{StaticResource MiniAccentBtn}" Content="设计" />

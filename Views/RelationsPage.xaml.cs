@@ -410,11 +410,11 @@ namespace Novel.Views
                 : nameText);
             node.Children.Add(circleGrid);
 
-            if (!string.IsNullOrWhiteSpace(character.Role))
+            if (!string.IsNullOrWhiteSpace(character.RoleGenderText))
             {
                 node.Children.Add(new TextBlock
                 {
-                    Text = character.Role,
+                    Text = character.RoleGenderText,
                     FontSize = 10,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     TextAlignment = Microsoft.UI.Xaml.TextAlignment.Center,

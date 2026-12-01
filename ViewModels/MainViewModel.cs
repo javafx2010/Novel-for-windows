@@ -713,21 +713,40 @@ namespace Novel.ViewModels
         /// </summary>
         private static void AssignDefaultAvatars(NovelProject project)
         {
-            var pool = AvatarCatalog.Items
+            var all = AvatarCatalog.Items
                 .Where(a => a.Group == AvatarCatalog.ImageGroup)
-                .Select(a => a.Id)
-                .ToList();
-            if (pool.Count == 0 || project.Characters.Count == 0) return;
+                .ToArray();
+            if (all.Length == 0 || project.Characters.Count == 0) return;
 
             var rng = new Random((project.Title ?? "").GetHashCode(StringComparison.Ordinal));
-            var shuffled = pool.OrderBy(_ => rng.Next()).ToList();
+            string[] Shuffle(IEnumerable<AvatarItem> source) =>
+                source.Select(a => a.Id).OrderBy(_ => rng.Next()).ToArray();
+            var male = Shuffle(all.Where(a => a.Gender == AvatarCatalog.Male));
+            var female = Shuffle(all.Where(a => a.Gender == AvatarCatalog.Female));
+            var any = Shuffle(all);
+            var indices = new Dictionary<string, int>
+            {
+                [""] = 0,
+                [AvatarCatalog.Male] = 0,
+                [AvatarCatalog.Female] = 0,
+            };
 
-            var next = 0;
             foreach (var c in project.Characters)
             {
                 if (!string.IsNullOrWhiteSpace(c.Avatar) && AvatarCatalog.Find(c.Avatar) is not null) continue;
-                c.Avatar = shuffled[next % shuffled.Count];
-                next++;
+                var key = c.Gender == AvatarCatalog.Male || c.Gender == AvatarCatalog.Female
+                    ? c.Gender
+                    : "";
+                var pool = key switch
+                {
+                    AvatarCatalog.Male => male,
+                    AvatarCatalog.Female => female,
+                    _ => any,
+                };
+                if (pool.Length == 0) pool = any;
+                var index = indices[key];
+                indices[key] = index + 1;
+                c.Avatar = pool[index % pool.Length];
             }
         }
 
@@ -1207,33 +1226,65 @@ namespace Novel.ViewModels
         private static readonly string[] Palette =
             { "#5B5BD6", "#2E9E6B", "#D98A2B", "#E5484D", "#B8578F", "#5A6B7D" };
 
-        /// <summary>内置头像选择器：人物 / 宠物分组网格，可清空（Tag 为 ""）。</summary>
-        private static StackPanel BuildAvatarPicker(string? initial)
+        private static readonly string[] GenderChoices = { "未指定", "男", "女" };
+
+        private static ComboBox BuildGenderCombo(string gender) => new()
         {
-            var chosen = initial;
-            var root = new StackPanel { Spacing = 6 };
+            ItemsSource = GenderChoices,
+            SelectedItem = (gender is "男" or "女") ? gender : "未指定",
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+
+        private static string GenderValue(ComboBox combo)
+        {
+            var value = combo.SelectedItem as string;
+            return value is "男" or "女" ? value : "";
+        }
+
+        /// <summary>内置头像选择器：按组 / 性别标签页分组，最终选中项保存在 root.Tag。</summary>
+        private static StackPanel BuildAvatarPicker(string? initial, string? gender = null)
+        {
+            var root = new StackPanel { Spacing = 6, Tag = initial ?? "" };
             var buttons = new List<(Button Btn, string Id)>();
 
             void Mark(string? id)
             {
-                chosen = id;
+                root.Tag = id ?? "";
                 foreach (var (btn, bid) in buttons)
                 {
-                    btn.BorderThickness = bid == (id ?? "") ? new Thickness(2) : new Thickness(1);
+                    var selected = bid == (id ?? "");
+                    btn.BorderThickness = new Thickness(selected ? 2 : 1);
+                    btn.BorderBrush = selected
+                        ? AppBrush("WenshuAccentBrush")
+                        : AppBrush("WenshuStrokeBrush");
                 }
             }
 
-            foreach (var group in AvatarCatalog.Items.Select(a => a.Group).Distinct())
+            var groups = AvatarCatalog.GenderedGroups().ToList();
+            int PreferredTab(string? preferred) => string.IsNullOrWhiteSpace(preferred)
+                ? 0
+                : Math.Max(0, groups.FindIndex(g => g.Items.Any(a => a.Gender == preferred)));
+            var selectedTab = PreferredTab(gender);
+            if (AvatarCatalog.Find(initial) is { } currentItem)
             {
-                root.Children.Add(new TextBlock
-                {
-                    Text = group,
-                    FontSize = 10.5,
-                    Foreground = AppBrush("WenshuAccentBrush"),
-                });
+                var hit = groups.FindIndex(g => g.Items.Any(a => a.Id == currentItem.Id));
+                if (hit >= 0) selectedTab = hit;
+            }
+
+            var tabItems = new List<TabViewItem>();
+            var tabs = new TabView
+            {
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Background = AppBrush("WenshuPaneBrush"),
+                IsAddTabButtonVisible = false,
+                TabWidthMode = TabViewWidthMode.SizeToContent,
+            };
+
+            foreach (var (title, items) in groups)
+            {
                 var wrap = new StackPanel { Spacing = 4 };
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-                foreach (var item in AvatarCatalog.Items.Where(a => a.Group == group))
+                foreach (var item in items)
                 {
                     var btn = new Button
                     {
@@ -1261,7 +1312,9 @@ namespace Novel.ViewModels
                                 VerticalAlignment = VerticalAlignment.Center,
                             },
                     };
-                    ToolTipService.SetToolTip(btn, item.Label);
+                    ToolTipService.SetToolTip(btn, item.Gender.Length > 0
+                        ? $"{item.Label} · {item.Gender}"
+                        : item.Label);
                     buttons.Add((btn, item.Id));
                     row.Children.Add(btn);
                     if (row.Children.Count == 7)
@@ -1271,8 +1324,32 @@ namespace Novel.ViewModels
                     }
                 }
                 if (row.Children.Count > 0) wrap.Children.Add(row);
-                root.Children.Add(wrap);
+
+                var tab = new TabViewItem
+                {
+                    Header = title,
+                    FontSize = 11,
+                    IsClosable = false,
+                    Content = new ScrollViewer
+                    {
+                        Height = 190,
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                        HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                        Content = wrap,
+                    },
+                };
+                tabItems.Add(tab);
+                tabs.TabItems.Add(tab);
             }
+
+            void SelectTab()
+            {
+                if (tabItems.Count > 0)
+                    tabs.SelectedItem = tabItems[Math.Clamp(selectedTab, 0, tabItems.Count - 1)];
+            }
+            SelectTab();
+            tabs.Loaded += (_, _) => SelectTab();
+            root.Children.Add(tabs);
 
             // 「无头像」：回退姓氏首字
             var clearRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -1325,8 +1402,16 @@ namespace Novel.ViewModels
                     case Button b:
                         yield return b;
                         break;
-                    case StackPanel sp:
-                        foreach (var b in DescendantButtons(sp.Children)) yield return b;
+                    case Panel panel:
+                        foreach (var b in DescendantButtons(panel.Children)) yield return b;
+                        break;
+                    case TabView tv:
+                        foreach (var item in tv.TabItems.OfType<TabViewItem>())
+                            if (item.Content is UIElement tabContent)
+                                foreach (var b in DescendantButtons(new[] { tabContent })) yield return b;
+                        break;
+                    case ContentControl cc when cc.Content is UIElement inner:
+                        foreach (var b in DescendantButtons(new[] { inner })) yield return b;
                         break;
                 }
             }
@@ -1335,6 +1420,7 @@ namespace Novel.ViewModels
         /// <summary>读取头像选择器最终选中项。</summary>
         private static string? chosenAvatar(StackPanel picker)
         {
+            if (picker.Tag is string tag) return tag.Length > 0 ? tag : null;
             var btn = DescendantButtons(picker.Children).FirstOrDefault(b => b.BorderThickness.Left > 1);
             return btn?.Tag as string is { Length: > 0 } id ? id : null;
         }
@@ -1584,6 +1670,7 @@ namespace Novel.ViewModels
             if (character is null) return;
             var name = new TextBox { PlaceholderText = "姓名", Text = character.Name };
             var role = new TextBox { PlaceholderText = "身份", Text = character.Role };
+            var genderCombo = BuildGenderCombo(character.Gender);
             var desc = new TextBox
             {
                 PlaceholderText = "人物简介…",
@@ -1593,7 +1680,7 @@ namespace Novel.ViewModels
                 Text = character.Description,
             };
             var tags = new TextBox { PlaceholderText = "标签（逗号分隔）", Text = character.Tags };
-            var avatarPicker = BuildAvatarPicker(character.Avatar);
+            var avatarPicker = BuildAvatarPicker(character.Avatar, character.Gender);
             var voiceOptions = new List<Services.VoiceCatalog.VoiceOption> { new("", "自动分配") };
             voiceOptions.AddRange(Services.VoiceCatalog.CharacterVoices);
             var voiceCombo = new ComboBox
@@ -1610,9 +1697,11 @@ namespace Novel.ViewModels
             var panel = new StackPanel { Spacing = 10 };
             panel.Children.Add(name);
             panel.Children.Add(role);
+            panel.Children.Add(new TextBlock { Text = "性别", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(genderCombo);
             panel.Children.Add(desc);
             panel.Children.Add(tags);
-            panel.Children.Add(new TextBlock { Text = "内置头像", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(new TextBlock { Text = "内置头像（标签分组）", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
             panel.Children.Add(avatarPicker);
             panel.Children.Add(new TextBlock { Text = "配音音色（旁白固定晓伊）", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
             panel.Children.Add(voiceCombo);
@@ -1639,6 +1728,7 @@ namespace Novel.ViewModels
 
             character.Name = name.Text.Trim();
             character.Role = role.Text.Trim();
+            character.Gender = GenderValue(genderCombo);
             character.Description = desc.Text.Trim();
             character.Tags = tags.Text.Trim();
             character.Avatar = chosenAvatar(avatarPicker);
@@ -1964,6 +2054,7 @@ namespace Novel.ViewModels
         {
             var name = new TextBox { PlaceholderText = "姓名" };
             var role = new TextBox { PlaceholderText = "主角 / 对手 / 导师 · 身份" };
+            var genderCombo = BuildGenderCombo("");
             var desc = new TextBox
             {
                 PlaceholderText = "人物简介、性格与动机…",
@@ -1987,9 +2078,11 @@ namespace Novel.ViewModels
             var panel = new StackPanel { Spacing = 12 };
             panel.Children.Add(name);
             panel.Children.Add(role);
+            panel.Children.Add(new TextBlock { Text = "性别", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(genderCombo);
             panel.Children.Add(desc);
             panel.Children.Add(tags);
-            panel.Children.Add(new TextBlock { Text = "内置头像", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
+            panel.Children.Add(new TextBlock { Text = "内置头像（标签分组）", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
             panel.Children.Add(avatarPicker);
             panel.Children.Add(new TextBlock { Text = "配音音色（旁白固定晓伊）", FontSize = 11.5, Foreground = AppBrush("WenshuInkSecondaryBrush") });
             panel.Children.Add(voiceCombo);
@@ -2013,6 +2106,7 @@ namespace Novel.ViewModels
             {
                 Name = name.Text.Trim(),
                 Role = role.Text.Trim(),
+                Gender = GenderValue(genderCombo),
                 Description = desc.Text.Trim(),
                 Tags = tags.Text.Trim(),
                 Avatar = chosenAvatar(avatarPicker),
