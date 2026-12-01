@@ -21,20 +21,6 @@
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <StackPanel>
-                    <TextBlock
-                        FontFamily="{StaticResource WenshuDisplayFont}"
-                        FontSize="17"
-                        FontWeight="Bold"
-                        Foreground="{ThemeResource WenshuInkBrush}"
-                        Text="人物关系" />
-                    <TextBlock
-                        x:Name="RelSub"
-                        Margin="0,3,0,14"
-                        FontSize="12"
-                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
-                        Text="右键画布新建人物 · 从头像边缘圆点牵出连线建立关系 · 点击连线选中 · 点击关系标签编辑 / ✕ 删除" />
-                </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
                     <ComboBox
                         x:Name="RelFilterBox"
@@ -142,15 +128,6 @@
                         ToolTipService.ToolTip="恢复 100% 并让关系图居中" />
                 </StackPanel>
 
-                <TextBlock
-                    x:Name="GraphHintText"
-                    Margin="10,0,0,8"
-                    HorizontalAlignment="Left"
-                    VerticalAlignment="Bottom"
-                    FontSize="10.5"
-                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
-                    IsHitTestVisible="False"
-                    Text="拖动空白处平移 · 右键画布新建人物 · 头像圆点牵线 · 点连线选中 · 点关系标签编辑 / ✕ 删除 · 滚轮缩放" />
             </Grid>
         </Grid>
     </Grid>

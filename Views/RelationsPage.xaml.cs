@@ -126,7 +126,6 @@ namespace Novel.Views
             if (_fillingFilter) return;
             var value = (RelFilterBox.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
             ViewModel.RelationFilter = value;
-            UpdateListState();
         }
 
         private bool IsEventMode => ModeEvent?.IsChecked == true;
@@ -141,7 +140,6 @@ namespace Novel.Views
             CancelLink();
             BuildGraph();
             RestoreView();
-            GraphHintText.Text = DefaultGraphHint;
         }
 
         /// <summary>从右键菜单「在关系图聚焦」进入事件模式并高亮该事件。</summary>
@@ -154,8 +152,6 @@ namespace Novel.Views
             CancelLink();
             BuildGraph();
             RestoreView();
-            GraphHintText.Text = DefaultGraphHint;
-            UpdateListState();
         }
 
         /// <summary>保存当前画布的缩放 / 平移，供两个模式各自恢复。</summary>
@@ -179,16 +175,6 @@ namespace Novel.Views
             ZoomText.Content = $"{_zoom * 100:0}%";
         }
 
-        /// <summary>同步副标题；关系与事件的查看 / 编辑改为画布节点右键菜单。</summary>
-        private void UpdateListState()
-        {
-            var baseText = IsEventMode
-                ? "方形节点为事件，圆形节点为人物 · 拖动节点调整布局 · 边缘圆点牵线建立 / 断开参演关联 · 点击连线聚焦 · 右键节点查看详情"
-                : "右键画布新建人物 · 从头像边缘圆点牵出连线建立关系 · 点击连线选中 · 点击关系标签编辑 / ✕ 删除";
-            var scope = ViewModel.RelFilterLabel;
-            RelSub.Text = scope == "全部范围" ? baseText : baseText + " · 当前范围：" + scope;
-        }
-
         // ———————————————————— 绘图 ————————————————————
 
         private Color InkTertiary => App.Window.Content.XamlRoot is null
@@ -200,6 +186,48 @@ namespace Novel.Views
 
         private Color BrushColor(string key, Color fallback) => ThemeBrush(key)?.Color ?? fallback;
 
+        private Path? _gridLayer;
+
+        /// <summary>浅色方格背景：置于画布最底层，随缩放 / 平移一起变换；不参与命中与内容包围盒。</summary>
+        private void AddGraphGrid()
+        {
+            if (_gridLayer is null)
+            {
+                _gridLayer = new Path
+                {
+                    IsHitTestVisible = false,
+                    StrokeThickness = 1,
+                    Tag = "graph-grid",
+                    Data = BuildGridGeometry(),
+                };
+            }
+            var ink = BrushColor("WenshuInkTertiaryBrush", Color.FromArgb(255, 154, 161, 173));
+            _gridLayer.Stroke = new SolidColorBrush(Color.FromArgb(34, ink.R, ink.G, ink.B));
+            Canvas.SetZIndex(_gridLayer, -10);
+            Graph.Children.Add(_gridLayer);
+        }
+
+        /// <summary>固定范围的方格几何，覆盖常见画布坐标（节点可拖到较远处仍有网格）。</summary>
+        private static PathGeometry BuildGridGeometry()
+        {
+            const int step = 40;
+            const int extent = 6000;
+            var geo = new PathGeometry();
+            for (var x = -extent; x <= extent; x += step)
+            {
+                var fig = new PathFigure { StartPoint = new Windows.Foundation.Point(x, -extent) };
+                fig.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x, extent) });
+                geo.Figures.Add(fig);
+            }
+            for (var y = -extent; y <= extent; y += step)
+            {
+                var fig = new PathFigure { StartPoint = new Windows.Foundation.Point(-extent, y) };
+                fig.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(extent, y) });
+                geo.Figures.Add(fig);
+            }
+            return geo;
+        }
+
         private void BuildGraph()
         {
             if (_linkSource is not null) CancelLink();   // 重绘会清掉预览线
@@ -207,6 +235,7 @@ namespace Novel.Views
             _shownCharacters.Clear();
             _shownEvents.Clear();
             _linkPorts.Clear();
+            AddGraphGrid();
 
             if (IsEventMode)
             {
@@ -282,10 +311,10 @@ namespace Novel.Views
                     Foreground = new SolidColorBrush(color),
                     VerticalAlignment = VerticalAlignment.Center,
                 });
-                var deleteButton = new Button
+                var editButton = new Button
                 {
-                    Content = "✕",
-                    FontSize = 9,
+                    Content = "✎",
+                    FontSize = 10,
                     Width = 16,
                     Height = 16,
                     MinWidth = 0,
@@ -297,18 +326,19 @@ namespace Novel.Views
                     CornerRadius = new CornerRadius(8),
                     VerticalAlignment = VerticalAlignment.Center,
                 };
-                ToolTipService.SetToolTip(deleteButton, "删除该关系");
-                deleteButton.PointerEntered += (_, _) =>
-                    deleteButton.Foreground = new SolidColorBrush(Color.FromArgb(255, 220, 53, 69));
-                deleteButton.PointerExited += (_, _) =>
-                    deleteButton.Foreground = new SolidColorBrush(color);
-                deleteButton.Click += (_, _) => ViewModel.DeleteRelationCommand.Execute(relation);
-                labelRow.Children.Add(deleteButton);
+                ToolTipService.SetToolTip(editButton, "编辑该关系");
+                editButton.PointerEntered += (_, _) =>
+                    editButton.Foreground = ThemeBrush("WenshuAccentBrush")
+                        ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212));
+                editButton.PointerExited += (_, _) =>
+                    editButton.Foreground = new SolidColorBrush(color);
+                editButton.Click += (_, _) => ViewModel.EditRelationCommand.Execute(relation);
+                labelRow.Children.Add(editButton);
                 label.Child = labelRow;
-                ToolTipService.SetToolTip(label, "点击编辑关系 · ✕ 删除 · 右键更多");
+                ToolTipService.SetToolTip(label, "点击编辑关系 · ✎ 编辑 · 右键删除 / 聚焦");
                 label.Tapped += (_, e) =>
                 {
-                    if (IsInSubtree(e.OriginalSource as DependencyObject, deleteButton)) return;
+                    if (IsInSubtree(e.OriginalSource as DependencyObject, editButton)) return;
                     ViewModel.EditRelationCommand.Execute(relation);
                     e.Handled = true;
                 };
@@ -333,7 +363,6 @@ namespace Novel.Views
             }
 
             if (inScope.Count == 0) AddGraphHint("当前范围内暂无出场人物");
-            UpdateListState();
         }
 
         private void AddGraphHint(string text)
@@ -488,7 +517,6 @@ namespace Novel.Views
             }
 
             if (events.Count == 0) AddGraphHint("当前范围内暂无事件");
-            UpdateListState();
         }
 
         /// <summary>事件画布中的人物坐标：首次取 Character 坐标快照，之后完全独立。</summary>
@@ -988,6 +1016,7 @@ namespace Novel.Views
 
             foreach (var child in Graph.Children)
             {
+                if (child is FrameworkElement { Tag: "graph-grid" }) continue;   // 背景网格不计入内容范围
                 if (child is Line line)
                 {
                     Add(line.X1, line.Y1);
@@ -1151,10 +1180,6 @@ namespace Novel.Views
             }
         }
 
-        private string DefaultGraphHint => IsEventMode
-            ? "拖动空白处平移 · 拖动人物 / 事件节点调整布局 · 边缘圆点牵线建立参演关联 · 点击连线聚焦 · 滚轮缩放"
-            : "拖动空白处平移 · 右键画布新建人物 · 头像圆点牵线 · 点连线选中 · 点关系标签编辑 / ✕ 删除 · 滚轮缩放";
-
         private Windows.Foundation.Point? _pendingCreatePoint;
         private readonly List<Character> _shownCharacters = new();
         private readonly List<TimelineEvent> _shownEvents = new();
@@ -1276,9 +1301,6 @@ namespace Novel.Views
             };
             Canvas.SetZIndex(_linkPreview, 5);
             Graph.Children.Add(_linkPreview);
-            GraphHintText.Text = source.EventMode
-                ? "牵线中：拖到另一种节点上松开，建立 / 断开参演关联 · 右键取消"
-                : "牵线中：拖到目标人物头像上松开建立关系 · 右键取消";
         }
 
         private void CancelLink()
@@ -1290,7 +1312,6 @@ namespace Novel.Views
             _linkSource = null;
             _linkMoved = false;
             foreach (var port in _linkPorts) SetPortHover(port, false);
-            GraphHintText.Text = DefaultGraphHint;
         }
 
         private void UpdateLinkPreview(Windows.Foundation.Point screen)
