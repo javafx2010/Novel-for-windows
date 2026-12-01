@@ -173,6 +173,7 @@ namespace Novel.Views
             GraphTransform.TranslateX = v.TranslateX;
             GraphTransform.TranslateY = v.TranslateY;
             ZoomText.Content = $"{_zoom * 100:0}%";
+            UpdateMiniMap();
         }
 
         // ———————————————————— 绘图 ————————————————————
@@ -363,6 +364,7 @@ namespace Novel.Views
             }
 
             if (inScope.Count == 0) AddGraphHint("当前范围内暂无出场人物");
+            UpdateMiniMap();
         }
 
         private void AddGraphHint(string text)
@@ -517,6 +519,7 @@ namespace Novel.Views
             }
 
             if (events.Count == 0) AddGraphHint("当前范围内暂无事件");
+            UpdateMiniMap();
         }
 
         /// <summary>事件画布中的人物坐标：首次取 Character 坐标快照，之后完全独立。</summary>
@@ -738,7 +741,188 @@ namespace Novel.Views
         private void UpdateGraphClip() =>
             GraphClip.Rect = new Windows.Foundation.Rect(0, 0, GraphViewport.ActualWidth, GraphViewport.ActualHeight);
 
-        private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e) => UpdateGraphClip();
+        private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            UpdateGraphClip();
+            UpdateMiniMap();
+        }
+
+        // ———— 导航小视图 ————
+
+        private const double MiniPad = 6;
+        private double _miniScale;
+        private double _miniOriginX;
+        private double _miniOriginY;
+        private bool _miniDragging;
+
+        /// <summary>右下角导航小视图：缩略节点与连线，框出当前视野；内容溢出视野时用于定位。</summary>
+        private void UpdateMiniMap()
+        {
+            var miniW = MiniMapCanvas.Width;
+            var miniH = MiniMapCanvas.Height;
+            if (miniW <= 0 || miniH <= 0) return;
+            if (GraphViewport.ActualWidth <= 0 || GraphViewport.ActualHeight <= 0 || _zoom <= 0) return;
+
+            // 世界坐标范围 = 内容包围盒 ∪ 当前视野
+            var vpW = GraphViewport.ActualWidth / _zoom;
+            var vpH = GraphViewport.ActualHeight / _zoom;
+            var vpX = -GraphTransform.TranslateX / _zoom;
+            var vpY = -GraphTransform.TranslateY / _zoom;
+            var hasContent = GetContentBounds(out var cMinX, out var cMinY, out var cMaxX, out var cMaxY);
+            var minX = hasContent ? Math.Min(cMinX, vpX) : vpX;
+            var minY = hasContent ? Math.Min(cMinY, vpY) : vpY;
+            var maxX = hasContent ? Math.Max(cMaxX, vpX + vpW) : vpX + vpW;
+            var maxY = hasContent ? Math.Max(cMaxY, vpY + vpH) : vpY + vpH;
+            var spanX = Math.Max(1, maxX - minX);
+            var spanY = Math.Max(1, maxY - minY);
+
+            _miniScale = Math.Min((miniW - MiniPad * 2) / spanX, (miniH - MiniPad * 2) / spanY);
+            _miniOriginX = MiniPad + ((miniW - MiniPad * 2) - spanX * _miniScale) / 2 - minX * _miniScale;
+            _miniOriginY = MiniPad + ((miniH - MiniPad * 2) - spanY * _miniScale) / 2 - minY * _miniScale;
+
+            Windows.Foundation.Point Mini(Windows.Foundation.Point p) => new(
+                p.X * _miniScale + _miniOriginX,
+                p.Y * _miniScale + _miniOriginY);
+
+            MiniMapCanvas.Children.Clear();
+            var accent = ThemeBrush("WenshuAccentBrush")
+                ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212));
+
+            // 人物 / 事件当前坐标（与主画布一致）
+            var charPos = new Dictionary<Guid, Windows.Foundation.Point>();
+            foreach (var c in _shownCharacters)
+                charPos[c.Id] = IsEventMode ? EventCharPos(c) : new Windows.Foundation.Point(c.X, c.Y);
+            var evtPos = new Dictionary<Guid, Windows.Foundation.Point>();
+            foreach (var evt in _shownEvents)
+            {
+                var p = EventNodePos(evt, 0);
+                evtPos[evt.Id] = new Windows.Foundation.Point(p.X + 62, p.Y + 26);
+            }
+
+            // 连线：直线示意（保留原色，弱化透明度）
+            foreach (var child in Graph.Children)
+            {
+                if (child is not Path curve || curve.Data is not PathGeometry) continue;
+                Windows.Foundation.Point? from = null, to = null;
+                Color color = Color.FromArgb(255, 91, 91, 214);
+                if (curve.Tag is RelLinkTag rel)
+                {
+                    color = rel.Index < ViewModel.Relationships.Count
+                        ? HexColor(ViewModel.Relationships[rel.Index].Color, color) : color;
+                    if (charPos.TryGetValue(rel.FromId, out var rf)) from = rf;
+                    if (charPos.TryGetValue(rel.ToId, out var rt)) to = rt;
+                }
+                else if (curve.Tag is EventLinkTag link)
+                {
+                    var owner = _shownEvents.FirstOrDefault(x => x.Id == link.EventId);
+                    if (owner is not null) color = HexColor(owner.Color, color);
+                    if (evtPos.TryGetValue(link.EventId, out var ef)) from = ef;
+                    if (charPos.TryGetValue(link.CharacterId, out var ct)) to = ct;
+                }
+                else continue;
+                if (from is null || to is null) continue;
+                var fa = Mini(from.Value);
+                var ta = Mini(to.Value);
+                MiniMapCanvas.Children.Add(new Line
+                {
+                    X1 = fa.X,
+                    Y1 = fa.Y,
+                    X2 = ta.X,
+                    Y2 = ta.Y,
+                    Stroke = new SolidColorBrush(color),
+                    StrokeThickness = 1,
+                    Opacity = 0.4,
+                    IsHitTestVisible = false,
+                });
+            }
+
+            // 事件节点：小色块；人物节点：圆点
+            foreach (var evt in _shownEvents)
+            {
+                var p = Mini(evtPos[evt.Id]);
+                var box = new Border
+                {
+                    Width = 13,
+                    Height = 8,
+                    CornerRadius = new CornerRadius(2),
+                    Background = new SolidColorBrush(HexColor(evt.Color, Color.FromArgb(255, 91, 91, 214))),
+                    Opacity = 0.9,
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(box, p.X - 6.5);
+                Canvas.SetTop(box, p.Y - 4);
+                MiniMapCanvas.Children.Add(box);
+            }
+            foreach (var c in _shownCharacters)
+            {
+                var p = Mini(charPos[c.Id]);
+                var dot = new Ellipse
+                {
+                    Width = 8,
+                    Height = 8,
+                    Fill = accent,
+                    Stroke = new SolidColorBrush(GColors.White),
+                    StrokeThickness = 1,
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(dot, p.X - 4);
+                Canvas.SetTop(dot, p.Y - 4);
+                MiniMapCanvas.Children.Add(dot);
+            }
+
+            // 当前视野框
+            var rect = new Border
+            {
+                CornerRadius = new CornerRadius(2),
+                Background = new SolidColorBrush(Color.FromArgb(36, 0, 120, 212)),
+                BorderBrush = accent,
+                BorderThickness = new Thickness(1.4),
+                IsHitTestVisible = false,
+            };
+            var vpMin = Mini(new Windows.Foundation.Point(vpX, vpY));
+            rect.Width = Math.Max(14, vpW * _miniScale);
+            rect.Height = Math.Max(10, vpH * _miniScale);
+            Canvas.SetLeft(rect, vpMin.X);
+            Canvas.SetTop(rect, vpMin.Y);
+            Canvas.SetZIndex(rect, 10);
+            MiniMapCanvas.Children.Add(rect);
+        }
+
+        private void OnMiniMapPointerPressed(object sender, PointerRoutedEventArgs e)
+        {
+            _miniDragging = true;
+            MiniMapCanvas.CapturePointer(e.Pointer);
+            MoveViewportToMini(e.GetCurrentPoint(MiniMapCanvas).Position);
+            e.Handled = true;
+        }
+
+        private void OnMiniMapPointerMoved(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_miniDragging) return;
+            MoveViewportToMini(e.GetCurrentPoint(MiniMapCanvas).Position);
+            e.Handled = true;
+        }
+
+        private void OnMiniMapPointerReleased(object sender, PointerRoutedEventArgs e)
+        {
+            if (!_miniDragging) return;
+            _miniDragging = false;
+            try { MiniMapCanvas.ReleasePointerCapture(e.Pointer); }
+            catch (System.Runtime.InteropServices.COMException) { }
+            SaveCurrentView();
+            e.Handled = true;
+        }
+
+        /// <summary>把小视图上的点设为主画布视野中心。</summary>
+        private void MoveViewportToMini(Windows.Foundation.Point p)
+        {
+            if (_miniScale <= 0) return;
+            var wx = (p.X - _miniOriginX) / _miniScale;
+            var wy = (p.Y - _miniOriginY) / _miniScale;
+            GraphTransform.TranslateX = GraphViewport.ActualWidth / 2 - wx * _zoom;
+            GraphTransform.TranslateY = GraphViewport.ActualHeight / 2 - wy * _zoom;
+            UpdateMiniMap();
+        }
 
         /// <summary>命中判定：人物 / 事件节点 → 拖动；其它图谱元素 / 工具条 → 不启动平移；空白处 → 平移画布。</summary>
         private GraphHit HitTestGraph(DependencyObject? source, out FrameworkElement? node,
@@ -873,6 +1057,7 @@ namespace Novel.Views
             if (!_panning) return;
             GraphTransform.TranslateX = _panOriginX + p.X - _panStart.X;
             GraphTransform.TranslateY = _panOriginY + p.Y - _panStart.Y;
+            UpdateMiniMap();
             e.Handled = true;
         }
 
@@ -954,16 +1139,203 @@ namespace Novel.Views
             GraphTransform.TranslateX = anchor.X - wx * scale;
             GraphTransform.TranslateY = anchor.Y - wy * scale;
             ZoomText.Content = $"{_zoom * 100:0}%";
+            UpdateMiniMap();
         }
 
-        /// <summary>一键归位：恢复 100% 并让关系图内容居中。</summary>
+        /// <summary>一键归位：先把挤在一起的节点自动分散排布，再恢复 100% 并居中。</summary>
         private void OnResetView(object sender, RoutedEventArgs e)
         {
+            AutoSpreadLayout();
+            BuildGraph();
             _zoom = 1;
             GraphTransform.ScaleX = GraphTransform.ScaleY = 1;
             ZoomText.Content = "100%";
             CenterGraphContent();
             SaveCurrentView();
+        }
+
+        /// <summary>
+        /// 归位自动布局：力导向把聚集的节点推开、有关联的节点适度靠近，最后等比铺满视口可用区域。
+        /// 人物画布写回 Character.X/Y；事件画布只写回自己的独立坐标字典，不影响另一画布。
+        /// </summary>
+        private void AutoSpreadLayout()
+        {
+            var scope = ViewModel.RelScopeIds;
+            var ids = new List<Guid>();
+            var eventFlags = new List<bool>();
+            var centers = new List<Windows.Foundation.Point>();
+            var indexById = new Dictionary<Guid, int>();
+
+            void Add(Guid id, bool isEvent, Windows.Foundation.Point center)
+            {
+                if (indexById.ContainsKey(id)) return;
+                indexById[id] = centers.Count;
+                ids.Add(id);
+                eventFlags.Add(isEvent);
+                centers.Add(center);
+            }
+
+            var events = ViewModel.TimelineEvents.Where(e => ViewModel.EventInScope(e, scope)).ToList();
+            if (IsEventMode)
+            {
+                // 事件卡片以左上角定位，换算成中心点统一参与布局
+                foreach (var c in ViewModel.Characters) Add(c.Id, false, EventCharPos(c));
+                for (var i = 0; i < events.Count; i++)
+                {
+                    var p = EventNodePos(events[i], i);
+                    Add(events[i].Id, true, new Windows.Foundation.Point(p.X + 62, p.Y + 26));
+                }
+            }
+            else
+            {
+                foreach (var c in ViewModel.Characters.Where(c => ViewModel.CharInScope(c, scope)))
+                    Add(c.Id, false, new Windows.Foundation.Point(c.X, c.Y));
+            }
+
+            var n = centers.Count;
+            if (n < 2) return;
+
+            var edges = new List<(int A, int B)>();
+            if (IsEventMode)
+            {
+                foreach (var evt in events)
+                {
+                    if (!indexById.TryGetValue(evt.Id, out var a)) continue;
+                    foreach (var cid in evt.CharacterIds)
+                        if (indexById.TryGetValue(cid, out var b)) edges.Add((a, b));
+                }
+            }
+            else
+            {
+                foreach (var rel in ViewModel.Relationships)
+                    if (indexById.TryGetValue(rel.FromId, out var a)
+                        && indexById.TryGetValue(rel.ToId, out var b)) edges.Add((a, b));
+            }
+
+            // 允许溢出视野：布局区域约按视口 1.8 倍展开，节点更疏朗，配合导航小视图查看全局
+            var width = Math.Max(1100, GraphViewport.ActualWidth * 1.8);
+            var height = Math.Max(760, GraphViewport.ActualHeight * 1.8);
+            var ideal = Math.Sqrt(width * height / n) * 0.9;
+            var minDist = ideal * 0.78;
+
+            var spanX0 = centers.Max(p => p.X) - centers.Min(p => p.X);
+            var spanY0 = centers.Max(p => p.Y) - centers.Min(p => p.Y);
+            var reseed = Math.Min(spanX0, spanY0) < ideal;   // 全挤在一团时重新播种
+            for (var i = 0; i < n; i++)
+            {
+                var angle = i * 2.399963229728653;           // 黄金角，结果稳定可复现
+                if (reseed)
+                {
+                    var radius = ideal * 0.9 * Math.Sqrt(i + 0.5);
+                    centers[i] = new Windows.Foundation.Point(
+                        Math.Cos(angle) * radius, Math.Sin(angle) * radius);
+                }
+                else
+                {
+                    centers[i] = new Windows.Foundation.Point(
+                        centers[i].X + Math.Cos(angle) * 2,
+                        centers[i].Y + Math.Sin(angle) * 2);   // 轻微抖动，避免除零
+                }
+            }
+
+            var dx = new double[n];
+            var dy = new double[n];
+            var temp = Math.Max(width, height) / 8;
+            for (var step = 0; step < 240; step++)
+            {
+                Array.Clear(dx, 0, n);
+                Array.Clear(dy, 0, n);
+
+                for (var i = 0; i < n; i++)
+                for (var j = i + 1; j < n; j++)
+                {
+                    var vx = centers[i].X - centers[j].X;
+                    var vy = centers[i].Y - centers[j].Y;
+                    var d = Math.Max(1, Math.Sqrt(vx * vx + vy * vy));
+                    var force = ideal * ideal / d * (d < minDist ? 2.6 : 1);
+                    var ux = vx / d * force;
+                    var uy = vy / d * force;
+                    dx[i] += ux; dy[i] += uy;
+                    dx[j] -= ux; dy[j] -= uy;
+                }
+
+                foreach (var (a, b) in edges)
+                {
+                    var vx = centers[a].X - centers[b].X;
+                    var vy = centers[a].Y - centers[b].Y;
+                    var d = Math.Max(1, Math.Sqrt(vx * vx + vy * vy));
+                    var force = Math.Min(d * d / ideal, ideal * 2);
+                    var ux = vx / d * force;
+                    var uy = vy / d * force;
+                    dx[a] -= ux; dy[a] -= uy;
+                    dx[b] += ux; dy[b] += uy;
+                }
+
+                for (var i = 0; i < n; i++)
+                {
+                    var len = Math.Sqrt(dx[i] * dx[i] + dy[i] * dy[i]);
+                    if (len < 0.001) continue;
+                    var move = Math.Min(len, temp) / len;
+                    centers[i] = new Windows.Foundation.Point(
+                        centers[i].X + dx[i] * move,
+                        centers[i].Y + dy[i] * move);
+                }
+                temp *= 0.985;
+            }
+
+            // 等比归一化：允许放大到布局区域，中心对齐原点（CenterGraphContent 再负责居中）
+            var minX = centers.Min(p => p.X);
+            var maxX = centers.Max(p => p.X);
+            var minY = centers.Min(p => p.Y);
+            var maxY = centers.Max(p => p.Y);
+            var scale = Math.Min(2.0,
+                Math.Min(width / Math.Max(1, maxX - minX), height / Math.Max(1, maxY - minY)));
+            var cx = (minX + maxX) / 2;
+            var cy = (minY + maxY) / 2;
+            for (var i = 0; i < n; i++)
+                centers[i] = new Windows.Foundation.Point(
+                    (centers[i].X - cx) * scale,
+                    (centers[i].Y - cy) * scale);
+
+            // 等比缩放后仍可能贴在一起，再做一轮确定性的最小间距松弛
+            var minGap = Math.Min(150, minDist * scale);
+            for (var pass = 0; pass < 60; pass++)
+            {
+                var moved = false;
+                for (var i = 0; i < n; i++)
+                for (var j = i + 1; j < n; j++)
+                {
+                    var vx = centers[i].X - centers[j].X;
+                    var vy = centers[i].Y - centers[j].Y;
+                    var d = Math.Sqrt(vx * vx + vy * vy);
+                    if (d >= minGap || d < 0.001) continue;
+                    var push = (minGap - d) / 2 / d;
+                    var ux = vx * push;
+                    var uy = vy * push;
+                    centers[i] = new Windows.Foundation.Point(centers[i].X + ux, centers[i].Y + uy);
+                    centers[j] = new Windows.Foundation.Point(centers[j].X - ux, centers[j].Y - uy);
+                    moved = true;
+                }
+                if (!moved) break;
+            }
+
+            var characterById = ViewModel.Characters.ToDictionary(c => c.Id);
+            for (var i = 0; i < n; i++)
+            {
+                var p = centers[i];
+                if (IsEventMode)
+                {
+                    if (eventFlags[i])
+                        _eventNodePos[ids[i]] = new Windows.Foundation.Point(p.X - 62, p.Y - 26);
+                    else
+                        _eventCharPos[ids[i]] = p;
+                }
+                else if (characterById.TryGetValue(ids[i], out var c))
+                {
+                    c.X = p.X;
+                    c.Y = p.Y;
+                }
+            }
         }
 
         /// <summary>按当前图谱内容包围盒计算适配比例并居中。</summary>
@@ -992,10 +1364,12 @@ namespace Novel.Views
             {
                 GraphTransform.TranslateX = GraphViewport.ActualWidth / 2 - 380;
                 GraphTransform.TranslateY = GraphViewport.ActualHeight / 2 - 250;
+                UpdateMiniMap();
                 return;
             }
             GraphTransform.TranslateX = GraphViewport.ActualWidth / 2 - (minX + maxX) / 2 * _zoom;
             GraphTransform.TranslateY = GraphViewport.ActualHeight / 2 - (minY + maxY) / 2 * _zoom;
+            UpdateMiniMap();
         }
 
         /// <summary>当前画布内容包围盒（连线端点 + 节点 / 标签位置，均为画布逻辑坐标）。</summary>

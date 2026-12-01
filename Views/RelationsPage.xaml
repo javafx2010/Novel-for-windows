@@ -125,8 +125,31 @@
                         MinHeight="0"
                         MinWidth="0"
                         Padding="8,3"
-                        ToolTipService.ToolTip="恢复 100% 并让关系图居中" />
+                        ToolTipService.ToolTip="自动分散节点并恢复 100% 居中" />
                 </StackPanel>
+
+                <!-- 导航小视图：缩略节点与连线，框出当前视野，点击 / 拖动跳转 -->
+                <Border
+                    x:Name="MiniMapHost"
+                    Margin="0,0,8,8"
+                    Padding="4"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Background="{ThemeResource WenshuCardBrush}"
+                    BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                    BorderThickness="1"
+                    CornerRadius="2">
+                    <Canvas
+                        x:Name="MiniMapCanvas"
+                        Width="184"
+                        Height="124"
+                        Background="Transparent"
+                        PointerCanceled="OnMiniMapPointerReleased"
+                        PointerMoved="OnMiniMapPointerMoved"
+                        PointerPressed="OnMiniMapPointerPressed"
+                        PointerReleased="OnMiniMapPointerReleased"
+                        ToolTipService.ToolTip="导航视图：点击 / 拖动移动视野" />
+                </Border>
 
             </Grid>
         </Grid>
