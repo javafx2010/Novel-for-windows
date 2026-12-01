@@ -8,6 +8,8 @@ using Novel.Services;
 using Novel.ViewModels;
 using Windows.UI;
 using GColors = Microsoft.UI.Colors;
+// 隐式 usings 里的 System.IO.Path 会与本页曲线连线的 Shapes.Path 冲突，显式指认后者
+using Path = Microsoft.UI.Xaml.Shapes.Path;
 
 namespace Novel.Views
 {
@@ -181,8 +183,8 @@ namespace Novel.Views
         private void UpdateListState()
         {
             var baseText = IsEventMode
-                ? "方形节点为事件，圆形节点为人物 · 拖动节点调整布局 · 边缘圆点牵线建立 / 断开参演关联 · 右键节点查看详情"
-                : "右键画布新建人物 · 从头像边缘圆点牵出连线建立关系 · 点击关系标签编辑 / ✕ 删除";
+                ? "方形节点为事件，圆形节点为人物 · 拖动节点调整布局 · 边缘圆点牵线建立 / 断开参演关联 · 点击连线聚焦 · 右键节点查看详情"
+                : "右键画布新建人物 · 从头像边缘圆点牵出连线建立关系 · 点击连线选中 · 点击关系标签编辑 / ✕ 删除";
             var scope = ViewModel.RelFilterLabel;
             RelSub.Text = scope == "全部范围" ? baseText : baseText + " · 当前范围：" + scope;
         }
@@ -230,31 +232,33 @@ namespace Novel.Views
 
                 var dimmed = highlight >= 0 && highlight != i;
                 var color = HexColor(relation.Color, Color.FromArgb(255, 91, 91, 214));
+                var selected = highlight == i;
+                var fromP = new Windows.Foundation.Point(from.X, from.Y);
+                var toP = new Windows.Foundation.Point(to.X, to.Y);
+                var bend = CurveBend(i);
+                var ctrl = CurveCtrl(fromP, toP, bend);
 
-                var line = new Line
+                // 关系连线：虚线曲线错开绘制；被选中的关系高亮为实线
+                var curve = new Path
                 {
-                    X1 = from.X,
-                    Y1 = from.Y,
-                    X2 = to.X,
-                    Y2 = to.Y,
-                    StrokeThickness = dimmed ? 1.5 : 2.5,
-                    Opacity = dimmed ? 0.25 : 1,
+                    Stroke = new SolidColorBrush(color),
+                    StrokeThickness = selected ? 3.2 : dimmed ? 1.5 : 2,
+                    Opacity = selected ? 1 : dimmed ? 0.25 : 0.85,
+                    StrokeDashArray = selected ? null : new DoubleCollection { 4, 3 },
+                    StrokeLineJoin = Microsoft.UI.Xaml.Media.PenLineJoin.Round,
+                    StrokeStartLineCap = Microsoft.UI.Xaml.Media.PenLineCap.Round,
+                    StrokeEndLineCap = Microsoft.UI.Xaml.Media.PenLineCap.Round,
+                    Data = CurveGeometry(fromP, ctrl, toP),
+                    Tag = new RelLinkTag(i, relation.FromId, relation.ToId, bend),
                 };
-                if (highlight == i)
-                {
-                    line.Stroke = new SolidColorBrush(color);
-                    line.StrokeThickness = 3.5;
-                }
-                else
-                {
-                    line.Stroke = new SolidColorBrush(color);
-                    line.Opacity = dimmed ? 0.25 : 0.85;
-                }
-                Graph.Children.Add(line);
+                ToolTipService.SetToolTip(curve, "点击选中关系 · 再次点击取消");
+                Canvas.SetZIndex(curve, 0);
+                Graph.Children.Add(curve);
 
-                // 连线中点的关系标签：点击直接编辑，✕ 直接删除，右键更多操作
-                var midX = (from.X + to.X) / 2;
-                var midY = (from.Y + to.Y) / 2;
+                // 曲线中点的关系标签：点击直接编辑，✕ 直接删除，右键更多操作
+                var mid = CurveMid(fromP, toP, ctrl);
+                var midX = mid.X;
+                var midY = mid.Y;
                 var label = new Border
                 {
                     Background = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
@@ -364,6 +368,7 @@ namespace Novel.Views
             }
 
             var index = 0;
+            var linkIndex = 0;
             foreach (var evt in events)
             {
                 var dimEvent = _activeEventId != Guid.Empty && _activeEventId != evt.Id;
@@ -372,23 +377,29 @@ namespace Novel.Views
                 var y = pos.Y;
                 var color = HexColor(evt.Color, Color.FromArgb(255, 91, 91, 214));
 
-                // 连线（先画线）
+                // 连线（先画线）：虚线曲线错开绘制；聚焦事件的参演连线高亮为实线
                 foreach (var cid in evt.CharacterIds)
                 {
                     if (!nodeById.TryGetValue(cid, out var character)) continue;
                     var cp = EventCharPos(character);
-                    var line = new Line
+                    var fromP = new Windows.Foundation.Point(x + 62, y + 26);
+                    var bend = CurveBend(linkIndex++);
+                    var ctrl = CurveCtrl(fromP, cp, bend);
+                    var focused = _activeEventId == evt.Id;
+                    var curve = new Path
                     {
-                        X1 = x + 62,
-                        Y1 = y + 26,
-                        X2 = cp.X,
-                        Y2 = cp.Y,
                         Stroke = new SolidColorBrush(color),
-                        StrokeThickness = dimEvent ? 1.2 : (_activeEventId == evt.Id ? 2.6 : 1.6),
-                        Opacity = dimEvent ? 0.15 : 0.7,
-                        Tag = new EventLinkTag(evt.Id, cid),
+                        StrokeThickness = focused ? 2.8 : dimEvent ? 1.2 : 1.6,
+                        Opacity = focused ? 1 : dimEvent ? 0.15 : 0.7,
+                        StrokeDashArray = focused ? null : new DoubleCollection { 4, 3 },
+                        StrokeLineJoin = Microsoft.UI.Xaml.Media.PenLineJoin.Round,
+                        StrokeStartLineCap = Microsoft.UI.Xaml.Media.PenLineCap.Round,
+                        StrokeEndLineCap = Microsoft.UI.Xaml.Media.PenLineCap.Round,
+                        Data = CurveGeometry(fromP, ctrl, cp),
+                        Tag = new EventLinkTag(evt.Id, cid, bend),
                     };
-                    Graph.Children.Add(line);
+                    ToolTipService.SetToolTip(curve, "点击聚焦该事件参演关联 · 再次点击取消");
+                    Graph.Children.Add(curve);
                 }
 
                 // 事件节点：卡片 + 四向边缘触点
@@ -636,15 +647,15 @@ namespace Novel.Views
             Canvas.SetTop(node, y);
             foreach (var child in Graph.Children)
             {
-                if (child is Line line && line.Tag is EventLinkTag tag && tag.EventId == evt.Id)
-                {
-                    line.X1 = x + 62;
-                    line.Y1 = y + 26;
-                }
+                if (child is not Path path || path.Tag is not EventLinkTag tag
+                    || tag.EventId != evt.Id) continue;
+                if (!_eventCharPos.TryGetValue(tag.CharacterId, out var cp)) continue;
+                var fromP = new Windows.Foundation.Point(x + 62, y + 26);
+                UpdateCurve(path, fromP, CurveCtrl(fromP, cp, tag.Bend), cp);
             }
         }
 
-        /// <summary>拖动人物节点时同步更新与该角色相连的连线端点（按画布分别处理）。</summary>
+        /// <summary>拖动人物节点时同步更新与该角色相连的曲线端点（按画布分别处理）。</summary>
         private void UpdateConnectedLines(Character character)
         {
             if (IsEventMode)
@@ -652,35 +663,24 @@ namespace Novel.Views
                 var p = EventCharPos(character);
                 foreach (var child in Graph.Children)
                 {
-                    if (child is Line line && line.Tag is EventLinkTag tag
-                        && tag.CharacterId == character.Id)
-                    {
-                        line.X2 = p.X;
-                        line.Y2 = p.Y;
-                    }
+                    if (child is not Path path || path.Tag is not EventLinkTag tag
+                        || tag.CharacterId != character.Id) continue;
+                    if (!_eventNodePos.TryGetValue(tag.EventId, out var ep)) continue;
+                    var fromP = new Windows.Foundation.Point(ep.X + 62, ep.Y + 26);
+                    UpdateCurve(path, fromP, CurveCtrl(fromP, p, tag.Bend), p);
                 }
                 return;
             }
 
-            var index = 0;
             foreach (var child in Graph.Children)
             {
-                if (child is Line line && line.Tag as string != "link-preview"
-                    && index < ViewModel.Relationships.Count)
-                {
-                    var relation = ViewModel.Relationships[index];
-                    if (relation.FromId == character.Id)
-                    {
-                        line.X1 = character.X;
-                        line.Y1 = character.Y;
-                    }
-                    if (relation.ToId == character.Id)
-                    {
-                        line.X2 = character.X;
-                        line.Y2 = character.Y;
-                    }
-                    index++;
-                }
+                if (child is not Path path || path.Tag is not RelLinkTag tag) continue;
+                var from = ViewModel.Characters.FirstOrDefault(c => c.Id == tag.FromId);
+                var to = ViewModel.Characters.FirstOrDefault(c => c.Id == tag.ToId);
+                if (from is null || to is null) continue;
+                var fromP = new Windows.Foundation.Point(from.X, from.Y);
+                var toP = new Windows.Foundation.Point(to.X, to.Y);
+                UpdateCurve(path, fromP, CurveCtrl(fromP, toP, tag.Bend), toP);
             }
         }
 
@@ -762,6 +762,23 @@ namespace Novel.Views
                 _linkPointerId = e.Pointer.PointerId;
                 _linkMoved = false;
                 GraphViewport.CapturePointer(e.Pointer);
+                e.Handled = true;
+                return;
+            }
+
+            // 点在连线（曲线描边）上：选中关系 / 聚焦事件，再次点击同一条取消
+            if (e.OriginalSource is FrameworkElement { Tag: RelLinkTag relTag })
+            {
+                ViewModel.ActiveRelationIndex =
+                    ViewModel.ActiveRelationIndex == relTag.Index ? -1 : relTag.Index;
+                BuildGraph();
+                e.Handled = true;
+                return;
+            }
+            if (e.OriginalSource is FrameworkElement { Tag: EventLinkTag evtTag })
+            {
+                _activeEventId = _activeEventId == evtTag.EventId ? Guid.Empty : evtTag.EventId;
+                BuildGraph();
                 e.Handled = true;
                 return;
             }
@@ -976,6 +993,13 @@ namespace Novel.Views
                     Add(line.X1, line.Y1);
                     Add(line.X2, line.Y2);
                 }
+                else if (child is Path { Data: PathGeometry pg })
+                {
+                    // 曲线连线：按几何包围盒计入适配范围
+                    var b = pg.Bounds;
+                    Add(b.X, b.Y);
+                    Add(b.X + b.Width, b.Y + b.Height);
+                }
                 else if (child is FrameworkElement fe)
                 {
                     var x = Canvas.GetLeft(fe);
@@ -1008,6 +1032,53 @@ namespace Novel.Views
             }
             catch { }
             return fallback;
+        }
+
+        // ———————————————————— 连线曲线辅助 ————————————————————
+
+        /// <summary>二次贝塞尔控制点：连线中点沿法线偏移 bend。</summary>
+        private static Windows.Foundation.Point CurveCtrl(
+            Windows.Foundation.Point from, Windows.Foundation.Point to, double bend)
+        {
+            var dx = to.X - from.X;
+            var dy = to.Y - from.Y;
+            var len = Math.Sqrt(dx * dx + dy * dy);
+            if (len < 1) len = 1;
+            return new Windows.Foundation.Point(
+                (from.X + to.X) / 2 - dy / len * bend,
+                (from.Y + to.Y) / 2 + dx / len * bend);
+        }
+
+        /// <summary>曲线中点（t = 0.5），供关系标签定位。</summary>
+        private static Windows.Foundation.Point CurveMid(
+            Windows.Foundation.Point from, Windows.Foundation.Point to, Windows.Foundation.Point ctrl) => new(
+                (from.X + to.X) / 4 + ctrl.X / 2,
+                (from.Y + to.Y) / 4 + ctrl.Y / 2);
+
+        /// <summary>相邻连线交替弯向并逐级加大弧度，尽量错开减少交叉。</summary>
+        private static double CurveBend(int index) =>
+            (index % 2 == 0 ? 1 : -1) * (18 + index / 2 % 4 * 14);
+
+        private static PathGeometry CurveGeometry(
+            Windows.Foundation.Point from, Windows.Foundation.Point ctrl, Windows.Foundation.Point to)
+        {
+            var fig = new PathFigure { StartPoint = from, IsClosed = false, IsFilled = false };
+            fig.Segments.Add(new QuadraticBezierSegment { Point1 = ctrl, Point2 = to });
+            return new PathGeometry { Figures = { fig } };
+        }
+
+        /// <summary>拖动节点时原位更新曲线端点与控制点（不重建整条 Path）。</summary>
+        private static void UpdateCurve(Path path,
+            Windows.Foundation.Point from, Windows.Foundation.Point ctrl, Windows.Foundation.Point to)
+        {
+            if (path.Data is not PathGeometry g || g.Figures.Count == 0) return;
+            var fig = g.Figures[0];
+            fig.StartPoint = from;
+            if (fig.Segments.Count > 0 && fig.Segments[0] is QuadraticBezierSegment seg)
+            {
+                seg.Point1 = ctrl;
+                seg.Point2 = to;
+            }
         }
 
         // ———————————————————— 画布上下文操作 ————————————————————
@@ -1081,8 +1152,8 @@ namespace Novel.Views
         }
 
         private string DefaultGraphHint => IsEventMode
-            ? "拖动空白处平移 · 拖动人物 / 事件节点调整布局 · 边缘圆点牵线建立参演关联 · 右键节点查看详情 · 滚轮缩放"
-            : "拖动空白处平移 · 右键画布新建人物 · 头像圆点牵线 · 点关系标签编辑 / ✕ 删除 · 滚轮缩放";
+            ? "拖动空白处平移 · 拖动人物 / 事件节点调整布局 · 边缘圆点牵线建立参演关联 · 点击连线聚焦 · 滚轮缩放"
+            : "拖动空白处平移 · 右键画布新建人物 · 头像圆点牵线 · 点连线选中 · 点关系标签编辑 / ✕ 删除 · 滚轮缩放";
 
         private Windows.Foundation.Point? _pendingCreatePoint;
         private readonly List<Character> _shownCharacters = new();
@@ -1099,8 +1170,11 @@ namespace Novel.Views
         private bool _charViewReady;
         private bool _eventViewReady;
 
-        /// <summary>事件连线标记：拖动人物节点时精确更新该线端点。</summary>
-        private sealed record EventLinkTag(Guid EventId, Guid CharacterId);
+        /// <summary>事件连线标记：拖动 / 重绘时精确更新该曲线端点（Bend 为弯曲幅度）。</summary>
+        private sealed record EventLinkTag(Guid EventId, Guid CharacterId, double Bend);
+
+        /// <summary>人物关系连线标记：按 Id 精确更新曲线端点，Index 用于点击选中。</summary>
+        private sealed record RelLinkTag(int Index, Guid FromId, Guid ToId, double Bend);
 
         // 节点边缘触点牵线：源触点、指针、预览线、目标高亮框
         private LinkPortTag? _linkSource;
