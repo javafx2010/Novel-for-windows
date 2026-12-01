@@ -42,6 +42,7 @@ namespace Novel.Views
             {
                 _viewInitialized = true;
                 FitGraphToViewport();
+                SaveCurrentView();
             }
         }
 
@@ -130,29 +131,57 @@ namespace Novel.Views
 
         private void OnGraphModeClick(object sender, RoutedEventArgs e)
         {
+            SaveCurrentView();
             // 两个模式按钮互斥
             ModeChar.IsChecked = sender == ModeChar;
             ModeEvent.IsChecked = sender == ModeEvent;
             _activeEventId = Guid.Empty;
+            CancelLink();
             BuildGraph();
-            FitGraphToViewport();
+            RestoreView();
+            GraphHintText.Text = DefaultGraphHint;
         }
 
         /// <summary>从右键菜单「在关系图聚焦」进入事件模式并高亮该事件。</summary>
         public void FocusEvent(Guid eventId)
         {
+            SaveCurrentView();
             ModeChar.IsChecked = false;
             ModeEvent.IsChecked = true;
             _activeEventId = eventId;
+            CancelLink();
             BuildGraph();
+            RestoreView();
+            GraphHintText.Text = DefaultGraphHint;
             UpdateListState();
+        }
+
+        /// <summary>保存当前画布的缩放 / 平移，供两个模式各自恢复。</summary>
+        private void SaveCurrentView()
+        {
+            var v = new GraphViewState(_zoom, GraphTransform.TranslateX, GraphTransform.TranslateY);
+            if (IsEventMode) { _eventView = v; _eventViewReady = true; }
+            else { _charView = v; _charViewReady = true; }
+        }
+
+        /// <summary>恢复目标画布自己的视图；首次进入时按内容适配一次。</summary>
+        private void RestoreView()
+        {
+            var ready = IsEventMode ? _eventViewReady : _charViewReady;
+            if (!ready) { FitGraphToViewport(); SaveCurrentView(); return; }
+            var v = IsEventMode ? _eventView : _charView;
+            _zoom = v.Zoom;
+            GraphTransform.ScaleX = GraphTransform.ScaleY = v.Zoom;
+            GraphTransform.TranslateX = v.TranslateX;
+            GraphTransform.TranslateY = v.TranslateY;
+            ZoomText.Content = $"{_zoom * 100:0}%";
         }
 
         /// <summary>同步副标题；关系与事件的查看 / 编辑改为画布节点右键菜单。</summary>
         private void UpdateListState()
         {
             var baseText = IsEventMode
-                ? "方形节点为事件，圆形节点为人物 · 右键节点查看详情 · 右键画布新建人物"
+                ? "方形节点为事件，圆形节点为人物 · 拖动节点调整布局 · 边缘圆点牵线建立 / 断开参演关联 · 右键节点查看详情"
                 : "右键画布新建人物 · 从头像边缘圆点牵出连线建立关系 · 点击关系标签编辑 / ✕ 删除";
             var scope = ViewModel.RelFilterLabel;
             RelSub.Text = scope == "全部范围" ? baseText : baseText + " · 当前范围：" + scope;
@@ -174,6 +203,7 @@ namespace Novel.Views
             if (_linkSource is not null) CancelLink();   // 重绘会清掉预览线
             Graph.Children.Clear();
             _shownCharacters.Clear();
+            _shownEvents.Clear();
             _linkPorts.Clear();
 
             if (IsEventMode)
@@ -315,7 +345,7 @@ namespace Novel.Views
             Graph.Children.Add(hint);
         }
 
-        /// <summary>事件 → 人物图：事件节点连线到其出场角色。</summary>
+        /// <summary>事件 → 人物独立画布：边缘触点牵线建立 / 断开参演关联。</summary>
         private void BuildEventGraph()
         {
             var nodeById = ViewModel.Characters.ToDictionary(c => c.Id, c => c);
@@ -323,59 +353,60 @@ namespace Novel.Views
             var events = ViewModel.TimelineEvents
                 .Where(e => ViewModel.EventInScope(e, scope))
                 .ToList();
-            var shownChars = events.SelectMany(e => e.CharacterIds).ToHashSet();
 
-            // 角色节点：仅显示范围内事件涉及的人物
+            // 显示所有人物（含尚未参演的），未关联的人物以淡化状态作为牵线源
             foreach (var character in ViewModel.Characters)
             {
-                if (!shownChars.Contains(character.Id)) continue;
-                var dimmed = _activeEventId != Guid.Empty
-                    && !events.Any(e => e.Id == _activeEventId && e.CharacterIds.Contains(character.Id));
+                var linked = events.Any(e => e.CharacterIds.Contains(character.Id));
+                var dimmed = !linked || (_activeEventId != Guid.Empty
+                    && !events.Any(e => e.Id == _activeEventId && e.CharacterIds.Contains(character.Id)));
                 DrawCharacterNode(character, dimmed);
             }
 
-            // 事件节点：三列自动布局
-            const double colWidth = 240;
-            const double rowHeight = 110;
             var index = 0;
             foreach (var evt in events)
             {
                 var dimEvent = _activeEventId != Guid.Empty && _activeEventId != evt.Id;
-                var col = index % 3;
-                var row = index / 3;
-                var x = 120 + col * colWidth;
-                var y = 70 + row * rowHeight;
-
+                var pos = EventNodePos(evt, index);
+                var x = pos.X;
+                var y = pos.Y;
                 var color = HexColor(evt.Color, Color.FromArgb(255, 91, 91, 214));
 
                 // 连线（先画线）
                 foreach (var cid in evt.CharacterIds)
                 {
                     if (!nodeById.TryGetValue(cid, out var character)) continue;
+                    var cp = EventCharPos(character);
                     var line = new Line
                     {
                         X1 = x + 62,
                         Y1 = y + 26,
-                        X2 = character.X,
-                        Y2 = character.Y,
+                        X2 = cp.X,
+                        Y2 = cp.Y,
                         Stroke = new SolidColorBrush(color),
                         StrokeThickness = dimEvent ? 1.2 : (_activeEventId == evt.Id ? 2.6 : 1.6),
                         Opacity = dimEvent ? 0.15 : 0.7,
+                        Tag = new EventLinkTag(evt.Id, cid),
                     };
                     Graph.Children.Add(line);
                 }
 
-                // 事件节点
-                var node = new Border
+                // 事件节点：卡片 + 四向边缘触点
+                var holder = new Grid
                 {
                     Width = 124,
+                    Opacity = dimEvent ? 0.3 : 1,
+                    Tag = "graph-node",
+                    // 透明背景让整个卡片区域都能命中拖动，避免点到圆角外空隙变成平移
+                    Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),
+                };
+                var card = new Border
+                {
                     Padding = new Thickness(10, 8, 10, 9),
                     CornerRadius = new CornerRadius(12),
                     Background = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
                     BorderBrush = new SolidColorBrush(color),
                     BorderThickness = _activeEventId == evt.Id ? new Thickness(2.6) : new Thickness(1.6),
-                    Opacity = dimEvent ? 0.3 : 1,
-                    Tag = "graph-node",
                 };
                 var stack = new StackPanel { Spacing = 3 };
                 stack.Children.Add(new TextBlock
@@ -395,19 +426,80 @@ namespace Novel.Views
                     TextTrimming = Microsoft.UI.Xaml.TextTrimming.CharacterEllipsis,
                     TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
                 });
-                node.Child = stack;
-                node.DataContext = evt;
-                node.RightTapped += OnEventNodeRightTapped;
+                card.Child = stack;
+                holder.Children.Add(card);
 
-                Canvas.SetLeft(node, x);
-                Canvas.SetTop(node, y);
-                Canvas.SetZIndex(node, 2);
-                Graph.Children.Add(node);
+                for (var dir = 0; dir < 4; dir++)
+                {
+                    var port = new Ellipse
+                    {
+                        Width = 9,
+                        Height = 9,
+                        Fill = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
+                        Stroke = new SolidColorBrush(color),
+                        StrokeThickness = 1.5,
+                        Tag = new LinkPortTag(evt, dir, true),
+                        HorizontalAlignment = dir switch
+                        {
+                            1 => HorizontalAlignment.Right,
+                            3 => HorizontalAlignment.Left,
+                            _ => HorizontalAlignment.Center,
+                        },
+                        VerticalAlignment = dir switch
+                        {
+                            0 => VerticalAlignment.Top,
+                            2 => VerticalAlignment.Bottom,
+                            _ => VerticalAlignment.Center,
+                        },
+                        Margin = dir switch
+                        {
+                            0 => new Thickness(0, -5, 0, 0),
+                            1 => new Thickness(0, 0, -5, 0),
+                            2 => new Thickness(0, 0, 0, -5),
+                            _ => new Thickness(-5, 0, 0, 0),
+                        },
+                    };
+                    ToolTipService.SetToolTip(port, "按住拖到人物头像：建立 / 断开参演关联");
+                    port.PointerEntered += (_, _) => SetPortHover(port, true);
+                    port.PointerExited += (_, _) => SetPortHover(port, false);
+                    holder.Children.Add(port);
+                    _linkPorts.Add(port);
+                }
+
+                holder.DataContext = evt;
+                holder.RightTapped += OnEventNodeRightTapped;
+                Canvas.SetLeft(holder, x);
+                Canvas.SetTop(holder, y);
+                Canvas.SetZIndex(holder, 2);
+                Graph.Children.Add(holder);
+                _shownEvents.Add(evt);
                 index++;
             }
 
             if (events.Count == 0) AddGraphHint("当前范围内暂无事件");
             UpdateListState();
+        }
+
+        /// <summary>事件画布中的人物坐标：首次取 Character 坐标快照，之后完全独立。</summary>
+        private Windows.Foundation.Point EventCharPos(Character character)
+        {
+            if (!_eventCharPos.TryGetValue(character.Id, out var p))
+            {
+                p = new Windows.Foundation.Point(character.X, character.Y);
+                _eventCharPos[character.Id] = p;
+            }
+            return p;
+        }
+
+        /// <summary>事件画布中的事件节点坐标：按三列自动布局初始化一次后独立保存。</summary>
+        private Windows.Foundation.Point EventNodePos(TimelineEvent evt, int index)
+        {
+            if (!_eventNodePos.TryGetValue(evt.Id, out var p))
+            {
+                p = new Windows.Foundation.Point(120 + (index % 3) * 240, 70 + (index / 3) * 110);
+                _eventNodePos[evt.Id] = p;
+            }
+            return p;
         }
 
         /// <summary>绘制角色节点（两种模式共用）。</summary>
@@ -449,46 +541,45 @@ namespace Novel.Views
                 ? new Ellipse { Fill = Services.AvatarCatalog.ImageBrushOf(character.Avatar, 124) }
                 : nameText);
 
-            // 头像圆周四向触点：按住拖到另一个人物即可建立关系（仅人物 ⇄ 人物模式）
-            if (!IsEventMode)
+            // 头像圆周四向触点：两个画布共用同一套拖拽牵线交互，但各自独立作用
+            for (var dir = 0; dir < 4; dir++)
             {
-                for (var dir = 0; dir < 4; dir++)
+                var port = new Ellipse
                 {
-                    var port = new Ellipse
+                    Width = 9,
+                    Height = 9,
+                    Fill = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
+                    Stroke = ThemeBrush("WenshuAccentBrush")
+                        ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212)),
+                    StrokeThickness = 1.5,
+                    Tag = new LinkPortTag(character, dir, IsEventMode),
+                    HorizontalAlignment = dir switch
                     {
-                        Width = 9,
-                        Height = 9,
-                        Fill = ThemeBrush("WenshuCardBrush") ?? new SolidColorBrush(GColors.White),
-                        Stroke = ThemeBrush("WenshuAccentBrush")
-                            ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212)),
-                        StrokeThickness = 1.5,
-                        Tag = new LinkPortTag(character, dir),
-                        HorizontalAlignment = dir switch
-                        {
-                            1 => HorizontalAlignment.Right,
-                            3 => HorizontalAlignment.Left,
-                            _ => HorizontalAlignment.Center,
-                        },
-                        VerticalAlignment = dir switch
-                        {
-                            0 => VerticalAlignment.Top,
-                            2 => VerticalAlignment.Bottom,
-                            _ => VerticalAlignment.Center,
-                        },
-                        Margin = dir switch
-                        {
-                            0 => new Thickness(0, -5, 0, 0),
-                            1 => new Thickness(0, 0, -5, 0),
-                            2 => new Thickness(0, 0, 0, -5),
-                            _ => new Thickness(-5, 0, 0, 0),
-                        },
-                    };
-                    ToolTipService.SetToolTip(port, "按住拖到另一个人物头像：建立关系");
-                    port.PointerEntered += (_, _) => SetPortHover(port, true);
-                    port.PointerExited += (_, _) => SetPortHover(port, false);
-                    circleGrid.Children.Add(port);
-                    _linkPorts.Add(port);
-                }
+                        1 => HorizontalAlignment.Right,
+                        3 => HorizontalAlignment.Left,
+                        _ => HorizontalAlignment.Center,
+                    },
+                    VerticalAlignment = dir switch
+                    {
+                        0 => VerticalAlignment.Top,
+                        2 => VerticalAlignment.Bottom,
+                        _ => VerticalAlignment.Center,
+                    },
+                    Margin = dir switch
+                    {
+                        0 => new Thickness(0, -5, 0, 0),
+                        1 => new Thickness(0, 0, -5, 0),
+                        2 => new Thickness(0, 0, 0, -5),
+                        _ => new Thickness(-5, 0, 0, 0),
+                    },
+                };
+                ToolTipService.SetToolTip(port, IsEventMode
+                    ? "按住拖到事件卡片：建立 / 断开参演关联"
+                    : "按住拖到另一个人物头像：建立关系");
+                port.PointerEntered += (_, _) => SetPortHover(port, true);
+                port.PointerExited += (_, _) => SetPortHover(port, false);
+                circleGrid.Children.Add(port);
+                _linkPorts.Add(port);
             }
             node.Children.Add(circleGrid);
             _shownCharacters.Add(character);
@@ -507,8 +598,11 @@ namespace Novel.Views
                 });
             }
 
-            Canvas.SetLeft(node, character.X - 42);
-            Canvas.SetTop(node, character.Y - 34);
+            var pos = IsEventMode
+                ? EventCharPos(character)
+                : new Windows.Foundation.Point(character.X, character.Y);
+            Canvas.SetLeft(node, pos.X - 42);
+            Canvas.SetTop(node, pos.Y - 34);
             Canvas.SetZIndex(node, 2);
 
             node.DataContext = character;
@@ -521,16 +615,53 @@ namespace Novel.Views
             Windows.Foundation.Point start, double originX, double originY, Windows.Foundation.Point current)
         {
             // 真正无边画布：节点坐标不设边界，只防止极端无效值
-            character.X = Math.Clamp(originX + (current.X - start.X) / _zoom, -100000, 100000);
-            character.Y = Math.Clamp(originY + (current.Y - start.Y) / _zoom, -100000, 100000);
-            Canvas.SetLeft(node, character.X - 42);
-            Canvas.SetTop(node, character.Y - 34);
+            var x = Math.Clamp(originX + (current.X - start.X) / _zoom, -100000, 100000);
+            var y = Math.Clamp(originY + (current.Y - start.Y) / _zoom, -100000, 100000);
+            // 事件画布只写自己的坐标字典，不改动人物关系画布使用的 Character.X/Y
+            if (IsEventMode) _eventCharPos[character.Id] = new Windows.Foundation.Point(x, y);
+            else { character.X = x; character.Y = y; }
+            Canvas.SetLeft(node, x - 42);
+            Canvas.SetTop(node, y - 34);
             UpdateConnectedLines(character);
         }
 
-        /// <summary>拖动人物节点时同步更新与该角色相连的连线端点。</summary>
+        /// <summary>拖动事件节点：只写事件画布独立坐标，并同步该事件所有连线的起点。</summary>
+        private void MoveEventNode(FrameworkElement node, TimelineEvent evt,
+            Windows.Foundation.Point start, double originX, double originY, Windows.Foundation.Point current)
+        {
+            var x = Math.Clamp(originX + (current.X - start.X) / _zoom, -100000, 100000);
+            var y = Math.Clamp(originY + (current.Y - start.Y) / _zoom, -100000, 100000);
+            _eventNodePos[evt.Id] = new Windows.Foundation.Point(x, y);
+            Canvas.SetLeft(node, x);
+            Canvas.SetTop(node, y);
+            foreach (var child in Graph.Children)
+            {
+                if (child is Line line && line.Tag is EventLinkTag tag && tag.EventId == evt.Id)
+                {
+                    line.X1 = x + 62;
+                    line.Y1 = y + 26;
+                }
+            }
+        }
+
+        /// <summary>拖动人物节点时同步更新与该角色相连的连线端点（按画布分别处理）。</summary>
         private void UpdateConnectedLines(Character character)
         {
+            if (IsEventMode)
+            {
+                var p = EventCharPos(character);
+                foreach (var child in Graph.Children)
+                {
+                    if (child is Line line && line.Tag is EventLinkTag tag
+                        && tag.CharacterId == character.Id)
+                    {
+                        line.X2 = p.X;
+                        line.Y2 = p.Y;
+                    }
+                }
+                return;
+            }
+
             var index = 0;
             foreach (var child in Graph.Children)
             {
@@ -566,11 +697,12 @@ namespace Novel.Views
 
         private FrameworkElement? _dragNode;
         private Character? _dragCharacter;
+        private TimelineEvent? _dragEvent;
         private Windows.Foundation.Point _dragStart;
         private double _dragOriginX;
         private double _dragOriginY;
 
-        private enum GraphHit { Empty, Character, Other }
+        private enum GraphHit { Empty, Character, Event, Other }
 
         private Windows.Foundation.Point ViewportCenter =>
             new(GraphViewport.ActualWidth / 2, GraphViewport.ActualHeight / 2);
@@ -580,11 +712,13 @@ namespace Novel.Views
 
         private void OnViewportSizeChanged(object sender, SizeChangedEventArgs e) => UpdateGraphClip();
 
-        /// <summary>命中判定：人物节点 → 拖动；其它图谱元素 / 工具条 → 不启动平移；空白处 → 平移画布。</summary>
-        private GraphHit HitTestGraph(DependencyObject? source, out FrameworkElement? node, out Character? character)
+        /// <summary>命中判定：人物 / 事件节点 → 拖动；其它图谱元素 / 工具条 → 不启动平移；空白处 → 平移画布。</summary>
+        private GraphHit HitTestGraph(DependencyObject? source, out FrameworkElement? node,
+            out Character? character, out TimelineEvent? evt)
         {
             node = null;
             character = null;
+            evt = null;
             while (source is not null)
             {
                 if (ReferenceEquals(source, ZoomBar)) return GraphHit.Other;
@@ -595,6 +729,12 @@ namespace Novel.Views
                         node = fe;
                         character = c;
                         return GraphHit.Character;
+                    }
+                    if (fe.DataContext is TimelineEvent e)
+                    {
+                        node = fe;
+                        evt = e;
+                        return GraphHit.Event;
                     }
                     return GraphHit.Other;
                 }
@@ -609,15 +749,16 @@ namespace Novel.Views
             if (point.PointerDeviceType == Microsoft.UI.Input.PointerDeviceType.Mouse
                 && !point.Properties.IsLeftButtonPressed) return;
 
-            // 遗留的牵线状态先清理，避免与新一轮拖动冲突
+            // 遗留的牵线 / 拖动状态先清理，避免与新一轮拖动冲突
             if (_linkSource is not null) CancelLink();
+            _dragNode = null;
+            _dragCharacter = null;
+            _dragEvent = null;
 
-            // 从头像边缘触点按下：进入拖拽牵线，不再启动节点拖动
+            // 从节点边缘触点按下：进入拖拽牵线，不再启动节点拖动
             if (TryHitLinkPort(e.OriginalSource as DependencyObject, out var port) && port is not null)
             {
-                var off = PortOffset(port.Direction);
-                BeginLinkFrom(port.Character,
-                    new Windows.Foundation.Point(port.Character.X + off.X, port.Character.Y + off.Y));
+                BeginLinkFrom(port, PortStart(port));
                 _linkPointerId = e.Pointer.PointerId;
                 _linkMoved = false;
                 GraphViewport.CapturePointer(e.Pointer);
@@ -625,8 +766,8 @@ namespace Novel.Views
                 return;
             }
 
-            var hit = HitTestGraph(e.OriginalSource as DependencyObject, out var node, out var character);
-            DragLog($"press hit={hit} name={character?.Name ?? "-"} screen={point.Position.X:F0},{point.Position.Y:F0} zoom={_zoom:F2} pan={GraphTransform.TranslateX:F0},{GraphTransform.TranslateY:F0}");
+            var hit = HitTestGraph(e.OriginalSource as DependencyObject, out var node, out var character, out var evt);
+            DragLog($"press hit={hit} name={character?.Name ?? evt?.DisplayTitle ?? "-"} screen={point.Position.X:F0},{point.Position.Y:F0} zoom={_zoom:F2} pan={GraphTransform.TranslateX:F0},{GraphTransform.TranslateY:F0}");
             if (hit == GraphHit.Other) return;
 
             if (hit == GraphHit.Character && node is not null && character is not null)
@@ -634,8 +775,20 @@ namespace Novel.Views
                 _dragNode = node;
                 _dragCharacter = character;
                 _dragStart = point.Position;
-                _dragOriginX = character.X;
-                _dragOriginY = character.Y;
+                var origin = IsEventMode
+                    ? EventCharPos(character)
+                    : new Windows.Foundation.Point(character.X, character.Y);
+                _dragOriginX = origin.X;
+                _dragOriginY = origin.Y;
+            }
+            else if (hit == GraphHit.Event && node is not null && evt is not null)
+            {
+                _dragNode = node;
+                _dragEvent = evt;
+                _dragStart = point.Position;
+                var origin = EventNodePos(evt, 0);
+                _dragOriginX = origin.X;
+                _dragOriginY = origin.Y;
             }
             else
             {
@@ -656,14 +809,19 @@ namespace Novel.Views
                 if (e.Pointer.PointerId != _linkPointerId) { e.Handled = true; return; }
                 _linkMoved = true;
                 UpdateLinkPreview(p);
-                var target = HitCharacterAt(p);
-                SetLinkHover(target is not null && target.Id != _linkSource.Id ? target : null);
+                SetLinkHover(HitLinkTargetAt(p, _linkSource));
                 e.Handled = true;
                 return;
             }
             if (_dragNode is not null && _dragCharacter is not null)
             {
                 MoveCharacterNode(_dragNode, _dragCharacter, _dragStart, _dragOriginX, _dragOriginY, p);
+                e.Handled = true;
+                return;
+            }
+            if (_dragNode is not null && _dragEvent is not null)
+            {
+                MoveEventNode(_dragNode, _dragEvent, _dragStart, _dragOriginX, _dragOriginY, p);
                 e.Handled = true;
                 return;
             }
@@ -680,7 +838,7 @@ namespace Novel.Views
             {
                 var source = _linkSource;
                 var p = e.GetCurrentPoint(GraphViewport).Position;
-                var target = commit && _linkMoved ? HitCharacterAt(p) : null;
+                var target = commit && _linkMoved ? HitLinkTargetAt(p, source) : null;
                 CancelLink();
                 try
                 {
@@ -689,16 +847,16 @@ namespace Novel.Views
                 }
                 catch (System.Runtime.InteropServices.COMException) { }
                 e.Handled = true;
-                if (target is not null && target.Id != source.Id)
-                    UiShell.RelationBetween(source.Id, target.Id);
+                if (target is not null) ApplyLink(source, target);
                 return;
             }
 
             var wasDragging = _dragNode is not null;
             var wasPanning = _panning;
-            DragLog($"release drag={wasDragging} pan={wasPanning} name={_dragCharacter?.Name ?? "-"} X={_dragCharacter?.X:F0} Y={_dragCharacter?.Y:F0}");
+            DragLog($"release drag={wasDragging} pan={wasPanning} name={_dragCharacter?.Name ?? _dragEvent?.DisplayTitle ?? "-"}");
             _dragNode = null;
             _dragCharacter = null;
+            _dragEvent = null;
             _panning = false;
             if (wasDragging || wasPanning)
             {
@@ -706,7 +864,7 @@ namespace Novel.Views
                 try { GraphViewport.ReleasePointerCapture(e.Pointer); }
                 catch (System.Runtime.InteropServices.COMException) { }
             }
-            if (wasDragging) BuildGraph();   // 重建以同步关系标签位置
+            if (wasDragging) BuildGraph();   // 重建以同步连线 / 关系标签位置
         }
 
         private void OnViewportPointerReleased(object sender, PointerRoutedEventArgs e) => EndInteraction(e, true);
@@ -760,6 +918,7 @@ namespace Novel.Views
             GraphTransform.ScaleX = GraphTransform.ScaleY = 1;
             ZoomText.Content = "100%";
             CenterGraphContent();
+            SaveCurrentView();
         }
 
         /// <summary>按当前图谱内容包围盒计算适配比例并居中。</summary>
@@ -903,9 +1062,11 @@ namespace Novel.Views
                 DragLog($"drop character={character?.Name ?? "NOT FOUND"}");
                 if (character is null) return;
 
-                character.X = Math.Clamp((pos.X - GraphTransform.TranslateX) / _zoom, -100000, 100000);
-                character.Y = Math.Clamp((pos.Y - GraphTransform.TranslateY) / _zoom, -100000, 100000);
-                ViewModel.TtsStatus = $"已把「{character.Name}」放到关系图";
+                var x = Math.Clamp((pos.X - GraphTransform.TranslateX) / _zoom, -100000, 100000);
+                var y = Math.Clamp((pos.Y - GraphTransform.TranslateY) / _zoom, -100000, 100000);
+                if (IsEventMode) _eventCharPos[character.Id] = new Windows.Foundation.Point(x, y);
+                else { character.X = x; character.Y = y; }
+                ViewModel.TtsStatus = $"已把「{character.Name}」放到当前画布";
 
                 // 下一轮 UI 调度再重建，避免拖放派发期间销毁目标元素树
                 if (App.DispatcherQueue is { } queue)
@@ -919,29 +1080,49 @@ namespace Novel.Views
             }
         }
 
-        private const string DefaultGraphHint =
-            "拖动空白处平移 · 右键画布新建人物 · 头像圆点牵线 · 点关系标签编辑 / ✕ 删除 · 滚轮缩放";
+        private string DefaultGraphHint => IsEventMode
+            ? "拖动空白处平移 · 拖动人物 / 事件节点调整布局 · 边缘圆点牵线建立参演关联 · 右键节点查看详情 · 滚轮缩放"
+            : "拖动空白处平移 · 右键画布新建人物 · 头像圆点牵线 · 点关系标签编辑 / ✕ 删除 · 滚轮缩放";
 
         private Windows.Foundation.Point? _pendingCreatePoint;
         private readonly List<Character> _shownCharacters = new();
+        private readonly List<TimelineEvent> _shownEvents = new();
         private readonly List<Ellipse> _linkPorts = new();
 
-        // 头像边缘触点牵线：源人物、指针、预览线、目标高亮圈
-        private Character? _linkSource;
+        // 事件 → 人物画布独立状态：节点坐标、视图与显示集合都不写入 Character.X/Y，
+        // 与「人物 ⇄ 人物」画布互不干扰
+        private readonly Dictionary<Guid, Windows.Foundation.Point> _eventCharPos = new();
+        private readonly Dictionary<Guid, Windows.Foundation.Point> _eventNodePos = new();
+        private sealed record GraphViewState(double Zoom, double TranslateX, double TranslateY);
+        private GraphViewState _charView = new(1, 0, 0);
+        private GraphViewState _eventView = new(1, 0, 0);
+        private bool _charViewReady;
+        private bool _eventViewReady;
+
+        /// <summary>事件连线标记：拖动人物节点时精确更新该线端点。</summary>
+        private sealed record EventLinkTag(Guid EventId, Guid CharacterId);
+
+        // 节点边缘触点牵线：源触点、指针、预览线、目标高亮框
+        private LinkPortTag? _linkSource;
         private Line? _linkPreview;
-        private Ellipse? _linkHoverRing;
+        private Border? _linkHoverRing;
         private uint _linkPointerId;
         private bool _linkMoved;
 
-        /// <summary>触点标记：所属人物 + 圆周方向（0 上 / 1 右 / 2 下 / 3 左）。</summary>
-        private sealed record LinkPortTag(Character Character, int Direction);
+        /// <summary>触点标记：所属节点（人物 / 事件）+ 方向（0 上 / 1 右 / 2 下 / 3 左）+ 所属画布。</summary>
+        private sealed record LinkPortTag(object Owner, int Direction, bool EventMode);
+
+        /// <summary>牵线的目标节点及其高亮区域。</summary>
+        private sealed record LinkTarget(object Owner, Windows.Foundation.Rect Bounds, double Radius);
 
         private void OnCharacterCreated(Character character)
         {
             if (_pendingCreatePoint is not { } p) return;
             _pendingCreatePoint = null;
-            character.X = Math.Clamp(p.X, -100000, 100000);
-            character.Y = Math.Clamp(p.Y, -100000, 100000);
+            var x = Math.Clamp(p.X, -100000, 100000);
+            var y = Math.Clamp(p.Y, -100000, 100000);
+            if (IsEventMode) _eventCharPos[character.Id] = new Windows.Foundation.Point(x, y);
+            else { character.X = x; character.Y = y; }
             BuildGraph();
         }
 
@@ -949,13 +1130,13 @@ namespace Novel.Views
         private void OnViewportRightTapped(object sender, RightTappedRoutedEventArgs e)
         {
             if (_linkSource is not null) { CancelLink(); e.Handled = true; return; }
-            var hit = HitTestGraph(e.OriginalSource as DependencyObject, out _, out _);
+            var hit = HitTestGraph(e.OriginalSource as DependencyObject, out _, out _, out _);
             if (hit != GraphHit.Empty) return;   // 节点 / 标签 / 工具条有自己的菜单
             var pos = e.GetPosition(GraphViewport);
             var world = new Windows.Foundation.Point(
                 (pos.X - GraphTransform.TranslateX) / _zoom,
                 (pos.Y - GraphTransform.TranslateY) / _zoom);
-            ContextMenuService.Show(GraphViewport, pos, "关系画布",
+            ContextMenuService.Show(GraphViewport, pos, IsEventMode ? "事件画布" : "关系画布",
                 new CtxItem("➕ 新建人物", () =>
                 {
                     _pendingCreatePoint = world;
@@ -1002,7 +1183,7 @@ namespace Novel.Views
         }
 
         /// <summary>从触点进入拖拽牵线：预览线起点固定在触点，终点跟随指针。</summary>
-        private void BeginLinkFrom(Character source, Windows.Foundation.Point start)
+        private void BeginLinkFrom(LinkPortTag source, Windows.Foundation.Point start)
         {
             CancelLink();
             _linkSource = source;
@@ -1021,7 +1202,9 @@ namespace Novel.Views
             };
             Canvas.SetZIndex(_linkPreview, 5);
             Graph.Children.Add(_linkPreview);
-            GraphHintText.Text = "牵线中：拖到目标人物头像上松开建立关系 · 右键取消";
+            GraphHintText.Text = source.EventMode
+                ? "牵线中：拖到另一种节点上松开，建立 / 断开参演关联 · 右键取消"
+                : "牵线中：拖到目标人物头像上松开建立关系 · 右键取消";
         }
 
         private void CancelLink()
@@ -1079,23 +1262,87 @@ namespace Novel.Views
             _ => new Windows.Foundation.Point(-31, 0),
         };
 
-        /// <summary>按画布逻辑坐标命中人物节点（圆形容差，后绘制的优先）。</summary>
-        private Character? HitCharacterAt(Windows.Foundation.Point screen)
+        /// <summary>触点在所属画布逻辑坐标中的起点。</summary>
+        private Windows.Foundation.Point PortStart(LinkPortTag port)
+        {
+            if (port.Owner is Character c)
+            {
+                var off = PortOffset(port.Direction);
+                var p = port.EventMode
+                    ? EventCharPos(c)
+                    : new Windows.Foundation.Point(c.X, c.Y);
+                return new Windows.Foundation.Point(p.X + off.X, p.Y + off.Y);
+            }
+            if (port.Owner is TimelineEvent evt && _eventNodePos.TryGetValue(evt.Id, out var ep))
+            {
+                return port.Direction switch
+                {
+                    0 => new Windows.Foundation.Point(ep.X + 62, ep.Y - 5),
+                    1 => new Windows.Foundation.Point(ep.X + 129, ep.Y + 26),
+                    2 => new Windows.Foundation.Point(ep.X + 62, ep.Y + 57),
+                    _ => new Windows.Foundation.Point(ep.X - 5, ep.Y + 26),
+                };
+            }
+            return new Windows.Foundation.Point(0, 0);
+        }
+
+        /// <summary>按画布逻辑坐标命中合法目标：事件画布只接受「人物 ↔ 事件」，人物画布只接受人物。</summary>
+        private LinkTarget? HitLinkTargetAt(Windows.Foundation.Point screen, LinkPortTag source)
         {
             var x = (screen.X - GraphTransform.TranslateX) / _zoom;
             var y = (screen.Y - GraphTransform.TranslateY) / _zoom;
+
+            if (source.EventMode && source.Owner is Character)
+            {
+                for (var i = _shownEvents.Count - 1; i >= 0; i--)
+                {
+                    var evt = _shownEvents[i];
+                    if (!_eventNodePos.TryGetValue(evt.Id, out var p)) continue;
+                    if (x < p.X - 6 || x > p.X + 130 || y < p.Y - 6 || y > p.Y + 66) continue;
+                    return new LinkTarget(evt,
+                        new Windows.Foundation.Rect(p.X - 4, p.Y - 4, 132, 68), 12);
+                }
+                return null;
+            }
+
             for (var i = _shownCharacters.Count - 1; i >= 0; i--)
             {
                 var c = _shownCharacters[i];
-                var dx = x - c.X;
-                var dy = y - c.Y;
-                if (dx * dx + dy * dy <= 42 * 42) return c;
+                if (!source.EventMode && source.Owner is Character self && c.Id == self.Id) continue;
+                var p = source.EventMode
+                    ? EventCharPos(c)
+                    : new Windows.Foundation.Point(c.X, c.Y);
+                var dx = x - p.X;
+                var dy = y - p.Y;
+                if (dx * dx + dy * dy > 42 * 42) continue;
+                return new LinkTarget(c,
+                    new Windows.Foundation.Rect(p.X - 36, p.Y - 36, 72, 72), 36);
             }
             return null;
         }
 
-        /// <summary>牵线时的目标人物高亮圈。</summary>
-        private void SetLinkHover(Character? target)
+        /// <summary>牵线落地：事件画布只改参演关联，人物画布只打开新建关系窗。</summary>
+        private void ApplyLink(LinkPortTag source, LinkTarget target)
+        {
+            if (source.EventMode)
+            {
+                var evt = source.Owner as TimelineEvent ?? target.Owner as TimelineEvent;
+                var character = source.Owner as Character ?? target.Owner as Character;
+                if (evt is null || character is null) return;
+                // 拖到已关联节点为断开，未关联节点为建立
+                if (!evt.CharacterIds.Remove(character.Id)) evt.CharacterIds.Add(character.Id);
+                ViewModel.RefreshPoolRefs();
+                ViewModel.RefreshRelScope();
+                ViewModel.SaveStatus = "未保存";
+                BuildGraph();
+                return;
+            }
+            if (source.Owner is Character a && target.Owner is Character b && a.Id != b.Id)
+                UiShell.RelationBetween(a.Id, b.Id);
+        }
+
+        /// <summary>牵线时的目标节点高亮框（人物为圆、事件为圆角矩形）。</summary>
+        private void SetLinkHover(LinkTarget? target)
         {
             if (target is null)
             {
@@ -1105,20 +1352,22 @@ namespace Novel.Views
             }
             if (_linkHoverRing is null)
             {
-                _linkHoverRing = new Ellipse
+                _linkHoverRing = new Border
                 {
-                    Width = 72,
-                    Height = 72,
-                    Stroke = ThemeBrush("WenshuAccentBrush")
+                    BorderBrush = ThemeBrush("WenshuAccentBrush")
                         ?? new SolidColorBrush(Color.FromArgb(255, 0, 120, 212)),
-                    StrokeThickness = 2.5,
+                    BorderThickness = new Thickness(2.5),
+                    Background = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)),
                     IsHitTestVisible = false,
                 };
                 Canvas.SetZIndex(_linkHoverRing, 4);
                 Graph.Children.Add(_linkHoverRing);
             }
-            Canvas.SetLeft(_linkHoverRing, target.X - 36);
-            Canvas.SetTop(_linkHoverRing, target.Y - 36);
+            _linkHoverRing.Width = target.Bounds.Width;
+            _linkHoverRing.Height = target.Bounds.Height;
+            _linkHoverRing.CornerRadius = new CornerRadius(target.Radius);
+            Canvas.SetLeft(_linkHoverRing, target.Bounds.X);
+            Canvas.SetTop(_linkHoverRing, target.Bounds.Y);
         }
 
         private void SetPortHover(Ellipse port, bool on)
