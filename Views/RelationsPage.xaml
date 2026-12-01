@@ -125,7 +125,7 @@
                         MinHeight="0"
                         MinWidth="0"
                         Padding="8,3"
-                        ToolTipService.ToolTip="自动分散节点并恢复 100% 居中" />
+                        ToolTipService.ToolTip="事件沿外环、人物在内圈分层展开，互不遮挡并恢复 100% 居中" />
                 </StackPanel>
 
                 <!-- 导航小视图：缩略节点与连线，框出当前视野，点击 / 拖动跳转 -->

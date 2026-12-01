@@ -378,8 +378,11 @@ namespace Novel.Models
         /// <summary>起始时间（秒）。</summary>
         public double Start { get; set; }
 
-        /// <summary>时长（秒）。</summary>
+        /// <summary>时长（秒）。对话 / 旁白默认按「1 秒 3 个字」由台词折算。</summary>
         public double Dur { get; set; } = 3;
+
+        /// <summary>用户手动拉伸过时长：为 true 时不再按台词字数自动折算。</summary>
+        public bool DurManual { get; set; }
 
         /// <summary>片段类型（对话 / 旁白 / 出场）。</summary>
         public string Type { get; set; } = "对话";

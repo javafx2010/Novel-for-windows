@@ -629,8 +629,9 @@ namespace Novel.ViewModels
 
         public void LoadProject(NovelProject project, string? filePath)
         {
-            // 外部生成的工程常把密集短台词塞进同一泳道，打开时自动拉开避免胶囊重叠；
-            // 示例书稿 / 新建作品不参与。
+            // 对话 / 旁白片段时长统一按「1 秒 3 个字」由台词折算（空台词与手动拉伸过的保留）
+            TrackLayoutService.ApplySpeechDurations(project);
+            // 折算后时长变化，同泳道片段可能重叠，按时间顺序依次拉开；示例书稿 / 新建作品不参与。
             var adapted = filePath is null ? 0 : TrackLayoutService.AdaptImported(project);
 
             // 导入工程时为没有指定头像的人物绑定内置插画头像

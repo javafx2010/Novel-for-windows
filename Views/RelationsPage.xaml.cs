@@ -158,7 +158,9 @@ namespace Novel.Views
         private void SaveCurrentView()
         {
             var v = new GraphViewState(_zoom, GraphTransform.TranslateX, GraphTransform.TranslateY);
-            if (IsEventMode) { _eventView = v; _eventViewReady = true; }
+            // 按「当前画布实际绘制的模式」保存：切换按钮时 IsChecked 已先变化，
+            // 直接用 IsEventMode 会把旧画布的视图误存到新模式
+            if (_builtInEventMode) { _eventView = v; _eventViewReady = true; }
             else { _charView = v; _charViewReady = true; }
         }
 
@@ -166,7 +168,20 @@ namespace Novel.Views
         private void RestoreView()
         {
             var ready = IsEventMode ? _eventViewReady : _charViewReady;
-            if (!ready) { FitGraphToViewport(); SaveCurrentView(); return; }
+            if (!ready)
+            {
+                // 事件画布首次进入保持 100% 并居中，展开后的内容可溢出视野，用导航小视图查看全局
+                if (IsEventMode)
+                {
+                    _zoom = 1;
+                    GraphTransform.ScaleX = GraphTransform.ScaleY = 1;
+                    ZoomText.Content = "100%";
+                    CenterGraphContent();
+                }
+                else FitGraphToViewport();
+                SaveCurrentView();
+                return;
+            }
             var v = IsEventMode ? _eventView : _charView;
             _zoom = v.Zoom;
             GraphTransform.ScaleX = GraphTransform.ScaleY = v.Zoom;
@@ -231,6 +246,7 @@ namespace Novel.Views
 
         private void BuildGraph()
         {
+            _builtInEventMode = IsEventMode;
             if (_linkSource is not null) CancelLink();   // 重绘会清掉预览线
             Graph.Children.Clear();
             _shownCharacters.Clear();
@@ -388,6 +404,11 @@ namespace Novel.Views
             var events = ViewModel.TimelineEvents
                 .Where(e => ViewModel.EventInScope(e, scope))
                 .ToList();
+
+            // 首次进入 / 换工程 / 新增节点时自动展开；已有坐标则保留用户手动拖动的位置
+            if (events.Any(e => !_eventNodePos.ContainsKey(e.Id))
+                || ViewModel.Characters.Any(c => !_eventCharPos.ContainsKey(c.Id)))
+                AutoSpreadLayout();
 
             // 显示所有人物（含尚未参演的），未关联的人物以淡化状态作为牵线源
             foreach (var character in ViewModel.Characters)
@@ -1154,8 +1175,16 @@ namespace Novel.Views
             SaveCurrentView();
         }
 
+        /// <summary>事件卡片 / 人物节点的碰撞半尺寸（含四向触点与姓名文字余量），以及节点间最小空隙。</summary>
+        private const double EventHalfW = 70;
+        private const double EventHalfH = 44;
+        private const double CharHalfW = 48;
+        private const double CharHalfH = 50;
+        private const double NodeGap = 30;
+
         /// <summary>
-        /// 归位自动布局：力导向把聚集的节点推开、有关联的节点适度靠近，最后等比铺满视口可用区域。
+        /// 分层展开：事件沿外环均匀铺开、人物用黄金角螺旋填充内圈，再按矩形 AABB 碰撞松弛
+        /// 推开残留重叠，保证事件卡片与人物头像互不遮挡。只做平移归中，不压缩回视口。
         /// 人物画布写回 Character.X/Y；事件画布只写回自己的独立坐标字典，不影响另一画布。
         /// </summary>
         private void AutoSpreadLayout()
@@ -1164,6 +1193,8 @@ namespace Novel.Views
             var ids = new List<Guid>();
             var eventFlags = new List<bool>();
             var centers = new List<Windows.Foundation.Point>();
+            var halfW = new List<double>();
+            var halfH = new List<double>();
             var indexById = new Dictionary<Guid, int>();
 
             void Add(Guid id, bool isEvent, Windows.Foundation.Point center)
@@ -1173,6 +1204,8 @@ namespace Novel.Views
                 ids.Add(id);
                 eventFlags.Add(isEvent);
                 centers.Add(center);
+                halfW.Add(isEvent ? EventHalfW : CharHalfW);
+                halfH.Add(isEvent ? EventHalfH : CharHalfH);
             }
 
             var events = ViewModel.TimelineEvents.Where(e => ViewModel.EventInScope(e, scope)).ToList();
@@ -1195,129 +1228,102 @@ namespace Novel.Views
             var n = centers.Count;
             if (n < 2) return;
 
-            var edges = new List<(int A, int B)>();
-            if (IsEventMode)
-            {
-                foreach (var evt in events)
-                {
-                    if (!indexById.TryGetValue(evt.Id, out var a)) continue;
-                    foreach (var cid in evt.CharacterIds)
-                        if (indexById.TryGetValue(cid, out var b)) edges.Add((a, b));
-                }
-            }
-            else
-            {
-                foreach (var rel in ViewModel.Relationships)
-                    if (indexById.TryGetValue(rel.FromId, out var a)
-                        && indexById.TryGetValue(rel.ToId, out var b)) edges.Add((a, b));
-            }
+            // 布局区域允许溢出视野；按节点数自适应放大，保证放得下所有矩形碰撞盒
+            var vpW = Math.Max(900, GraphViewport.ActualWidth);
+            var vpH = Math.Max(620, GraphViewport.ActualHeight);
+            var eventCount = eventFlags.Count(f => f);
+            var charCount = n - eventCount;
+            var width = Math.Max(vpW * 1.3, Math.Sqrt(n) * 260);
+            var height = Math.Max(vpH * 1.3, Math.Sqrt(n) * 210);
 
-            // 允许溢出视野：布局区域约按视口 1.8 倍展开，节点更疏朗，配合导航小视图查看全局
-            var width = Math.Max(1100, GraphViewport.ActualWidth * 1.8);
-            var height = Math.Max(760, GraphViewport.ActualHeight * 1.8);
-            var ideal = Math.Sqrt(width * height / n) * 0.9;
-            var minDist = ideal * 0.78;
+            // 事件沿外环均匀铺开，半径按数量保证相邻卡片留得下间隙；人物用黄金角螺旋填内圈
+            var rx = Math.Max(width * 0.45, eventCount * (EventHalfW * 2 + NodeGap) / (2 * Math.PI));
+            var ry = Math.Max(height * 0.45, eventCount * (EventHalfH * 2 + NodeGap) / (2 * Math.PI));
+            const double innerRatio = 0.5;
 
-            var spanX0 = centers.Max(p => p.X) - centers.Min(p => p.X);
-            var spanY0 = centers.Max(p => p.Y) - centers.Min(p => p.Y);
-            var reseed = Math.Min(spanX0, spanY0) < ideal;   // 全挤在一团时重新播种
+            var evtIdx = 0;
+            var charIdx = 0;
             for (var i = 0; i < n; i++)
             {
-                var angle = i * 2.399963229728653;           // 黄金角，结果稳定可复现
-                if (reseed)
+                if (IsEventMode && eventFlags[i])
                 {
-                    var radius = ideal * 0.9 * Math.Sqrt(i + 0.5);
+                    var angle = -Math.PI / 2 + 2 * Math.PI * evtIdx / Math.Max(1, eventCount);
+                    centers[i] = new Windows.Foundation.Point(Math.Cos(angle) * rx, Math.Sin(angle) * ry);
+                    evtIdx++;
+                }
+                else if (IsEventMode)
+                {
+                    var angle = charIdx * 2.399963229728653;
+                    var radius = Math.Sqrt((charIdx + 0.5) / Math.Max(1, charCount));
                     centers[i] = new Windows.Foundation.Point(
-                        Math.Cos(angle) * radius, Math.Sin(angle) * radius);
+                        Math.Cos(angle) * rx * innerRatio * radius,
+                        Math.Sin(angle) * ry * innerRatio * radius);
+                    charIdx++;
                 }
                 else
                 {
+                    var angle = i * 2.399963229728653;
+                    var radius = Math.Sqrt((i + 0.5) / n);
                     centers[i] = new Windows.Foundation.Point(
-                        centers[i].X + Math.Cos(angle) * 2,
-                        centers[i].Y + Math.Sin(angle) * 2);   // 轻微抖动，避免除零
+                        Math.Cos(angle) * rx * radius, Math.Sin(angle) * ry * radius);
                 }
             }
 
-            var dx = new double[n];
-            var dy = new double[n];
-            var temp = Math.Max(width, height) / 8;
-            for (var step = 0; step < 240; step++)
-            {
-                Array.Clear(dx, 0, n);
-                Array.Clear(dy, 0, n);
+            var anchors = centers.ToArray();   // 分层锚点：松弛时弱回拉，避免事件与人物跨层穿插
 
-                for (var i = 0; i < n; i++)
-                for (var j = i + 1; j < n; j++)
-                {
-                    var vx = centers[i].X - centers[j].X;
-                    var vy = centers[i].Y - centers[j].Y;
-                    var d = Math.Max(1, Math.Sqrt(vx * vx + vy * vy));
-                    var force = ideal * ideal / d * (d < minDist ? 2.6 : 1);
-                    var ux = vx / d * force;
-                    var uy = vy / d * force;
-                    dx[i] += ux; dy[i] += uy;
-                    dx[j] -= ux; dy[j] -= uy;
-                }
-
-                foreach (var (a, b) in edges)
-                {
-                    var vx = centers[a].X - centers[b].X;
-                    var vy = centers[a].Y - centers[b].Y;
-                    var d = Math.Max(1, Math.Sqrt(vx * vx + vy * vy));
-                    var force = Math.Min(d * d / ideal, ideal * 2);
-                    var ux = vx / d * force;
-                    var uy = vy / d * force;
-                    dx[a] -= ux; dy[a] -= uy;
-                    dx[b] += ux; dy[b] += uy;
-                }
-
-                for (var i = 0; i < n; i++)
-                {
-                    var len = Math.Sqrt(dx[i] * dx[i] + dy[i] * dy[i]);
-                    if (len < 0.001) continue;
-                    var move = Math.Min(len, temp) / len;
-                    centers[i] = new Windows.Foundation.Point(
-                        centers[i].X + dx[i] * move,
-                        centers[i].Y + dy[i] * move);
-                }
-                temp *= 0.985;
-            }
-
-            // 等比归一化：允许放大到布局区域，中心对齐原点（CenterGraphContent 再负责居中）
-            var minX = centers.Min(p => p.X);
-            var maxX = centers.Max(p => p.X);
-            var minY = centers.Min(p => p.Y);
-            var maxY = centers.Max(p => p.Y);
-            var scale = Math.Min(2.0,
-                Math.Min(width / Math.Max(1, maxX - minX), height / Math.Max(1, maxY - minY)));
-            var cx = (minX + maxX) / 2;
-            var cy = (minY + maxY) / 2;
-            for (var i = 0; i < n; i++)
-                centers[i] = new Windows.Foundation.Point(
-                    (centers[i].X - cx) * scale,
-                    (centers[i].Y - cy) * scale);
-
-            // 等比缩放后仍可能贴在一起，再做一轮确定性的最小间距松弛
-            var minGap = Math.Min(150, minDist * scale);
-            for (var pass = 0; pass < 60; pass++)
+            // 矩形 AABB 碰撞松弛：沿重叠较小的轴分离，直到所有节点矩形互不相交
+            for (var pass = 0; pass < 500; pass++)
             {
                 var moved = false;
                 for (var i = 0; i < n; i++)
                 for (var j = i + 1; j < n; j++)
                 {
-                    var vx = centers[i].X - centers[j].X;
-                    var vy = centers[i].Y - centers[j].Y;
-                    var d = Math.Sqrt(vx * vx + vy * vy);
-                    if (d >= minGap || d < 0.001) continue;
-                    var push = (minGap - d) / 2 / d;
-                    var ux = vx * push;
-                    var uy = vy * push;
-                    centers[i] = new Windows.Foundation.Point(centers[i].X + ux, centers[i].Y + uy);
-                    centers[j] = new Windows.Foundation.Point(centers[j].X - ux, centers[j].Y - uy);
+                    var vx = centers[j].X - centers[i].X;
+                    var vy = centers[j].Y - centers[i].Y;
+                    var overlapX = halfW[i] + halfW[j] + NodeGap - Math.Abs(vx);
+                    var overlapY = halfH[i] + halfH[j] + NodeGap - Math.Abs(vy);
+                    if (overlapX <= 0 || overlapY <= 0) continue;   // 两轴同时重叠才算遮挡
+
                     moved = true;
+                    if (overlapX < overlapY)
+                    {
+                        var sign = vx >= 0 ? 1 : -1;
+                        var push = overlapX / 2 + 0.5;
+                        centers[i] = new Windows.Foundation.Point(centers[i].X - sign * push, centers[i].Y);
+                        centers[j] = new Windows.Foundation.Point(centers[j].X + sign * push, centers[j].Y);
+                    }
+                    else
+                    {
+                        var sign = vy >= 0 ? 1 : -1;
+                        var push = overlapY / 2 + 0.5;
+                        centers[i] = new Windows.Foundation.Point(centers[i].X, centers[i].Y - sign * push);
+                        centers[j] = new Windows.Foundation.Point(centers[j].X, centers[j].Y + sign * push);
+                    }
                 }
                 if (!moved) break;
+                if (pass >= 380) continue;                         // 末段纯松弛，确保收敛到零重叠
+                for (var i = 0; i < n; i++)
+                    centers[i] = new Windows.Foundation.Point(
+                        centers[i].X + (anchors[i].X - centers[i].X) * 0.015,
+                        centers[i].Y + (anchors[i].Y - centers[i].Y) * 0.015);
             }
+
+            // 只做平移归中，不再等比压缩：压缩会把散开的节点重新挤成一团
+            var minX = double.MaxValue;
+            var maxX = double.MinValue;
+            var minY = double.MaxValue;
+            var maxY = double.MinValue;
+            for (var i = 0; i < n; i++)
+            {
+                minX = Math.Min(minX, centers[i].X - halfW[i]);
+                maxX = Math.Max(maxX, centers[i].X + halfW[i]);
+                minY = Math.Min(minY, centers[i].Y - halfH[i]);
+                maxY = Math.Max(maxY, centers[i].Y + halfH[i]);
+            }
+            var cx = (minX + maxX) / 2;
+            var cy = (minY + maxY) / 2;
+            for (var i = 0; i < n; i++)
+                centers[i] = new Windows.Foundation.Point(centers[i].X - cx, centers[i].Y - cy);
 
             var characterById = ViewModel.Characters.ToDictionary(c => c.Id);
             for (var i = 0; i < n; i++)
@@ -1568,6 +1574,7 @@ namespace Novel.Views
         private GraphViewState _eventView = new(1, 0, 0);
         private bool _charViewReady;
         private bool _eventViewReady;
+        private bool _builtInEventMode;   // BuildGraph 实际绘制的模式，供 SaveCurrentView 判定归属
 
         /// <summary>事件连线标记：拖动 / 重绘时精确更新该曲线端点（Bend 为弯曲幅度）。</summary>
         private sealed record EventLinkTag(Guid EventId, Guid CharacterId, double Bend);

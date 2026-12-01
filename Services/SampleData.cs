@@ -223,7 +223,7 @@ namespace Novel.Services
                 Scenes = { new TrackMark { RefId = stationScene.Id, Start = 0, Dur = 10 } },
             };
 
-            return new NovelProject
+            var project = new NovelProject
             {
                 Title = "星海拾遗",
                 Author = "",
@@ -279,6 +279,8 @@ namespace Novel.Services
                 TodayBase = 1240,
                 TodayDate = DateTime.Now.ToString("yyyy-MM-dd"),
             };
+            TrackLayoutService.ApplySpeechDurations(project);
+            return project;
         }
     }
 }

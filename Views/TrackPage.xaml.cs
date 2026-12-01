@@ -54,11 +54,18 @@ namespace Novel.Views
             }
         }
 
-        /// <summary>新建对话 / 旁白片段的默认时长（秒）：足够容纳头像、徽章、台词与右缘拉伸把手。</summary>
+        /// <summary>空台词片段的占位时长（秒）：填写台词后按 1 秒 3 个字自动折算。</summary>
         private const double DefaultClipDur = 8;
 
-        /// <summary>右键菜单「插入片段」的默认时长（秒）。</summary>
-        private const double ContextClipDur = 30;
+        /// <summary>折算后的片段若超出章节时间轴，按需延长，避免胶囊画到时间轴之外。</summary>
+        private void EnsureTrackSecondsFor(TrackClip clip)
+        {
+            var needed = clip.Start + clip.Dur + 2;
+            if (needed > TrackSeconds) Track.TrackSeconds = Math.Ceiling(needed);
+        }
+
+        /// <summary>右键菜单「插入片段」的空台词占位时长（秒）：填写台词后按 1 秒 3 字折算。</summary>
+        private const double ContextClipDur = 8;
 
         /// <summary>新建事件标注的默认时长（秒）。</summary>
         private const double DefaultEventDur = 6;
@@ -66,11 +73,15 @@ namespace Novel.Views
         /// <summary>场景单元（秒）：场景块默认时长 / 场景带分格单位，一个场景占一格。</summary>
         private const int SceneUnitSeconds = 10;
 
-        /// <summary>
-        /// 片段最小可视宽度（px）。胶囊内部头像 / 徽章 / 名称 / 时间是 Auto 列（合计约 148px），
-        /// 窄块会把右缘 16px 拉伸把手挤出 Clip 裁剪区；此下限保证把手在低缩放下也始终露出。
-        /// </summary>
-        private const double MinClipWidth = 168;
+        /// <summary>极短台词的最小占位（秒）：与导入排布的最小占位一致。</summary>
+        private const double MinClipSeconds = TrackLayoutService.MinOccupancySeconds;
+
+        /// <summary>低缩放下的绝对像素兜底，保证极短胶囊的头像与拉伸把手仍可见。</summary>
+        private const double MinClipPixels = 84;
+
+        /// <summary>胶囊宽度按「时长 × 像素/秒」换算，长度随折算时间成正比。</summary>
+        private double ClipWidth(TrackClip clip) =>
+            Math.Max(MinClipPixels, Math.Max(MinClipSeconds, clip.Dur) * Pps);
 
         /// <summary>事件框最小可视宽度（px），同上保证右缘拉伸把手可见。</summary>
         private const double MinEventWidth = 140;
@@ -1329,7 +1340,7 @@ namespace Novel.Views
         }
 
         /// <summary>
-        /// 在右键时间点插入默认 30 秒的片段：起点吸附 0.5 秒刻度，
+        /// 在右键时间点插入空台词占位片段（填写台词后按 1 秒 3 字折算）：起点吸附 0.5 秒刻度，
         /// 优先落在右键所在泳道，没有则回退到当前选中轨 / 第一条已绑定轨。
         /// </summary>
         private void InsertClipAt(double at, TrackLane? hitLane)
@@ -1346,8 +1357,8 @@ namespace Novel.Views
                 return;
             }
 
-            // 保证 30 秒片段完整落在 60 秒时间轴内，必要时把起点前移
-            var start = Math.Min(ClampTime(at), TrackSeconds - ContextClipDur);
+            // 保证占位片段完整落在时间轴内，必要时把起点前移
+            var start = Math.Min(ClampTime(at), Math.Max(0, TrackSeconds - ContextClipDur));
             var isNarration = lane.CharId == Guid.Empty;
             var clip = new TrackClip
             {
@@ -1800,7 +1811,7 @@ namespace Novel.Views
                 : character?.Avatar is string id && AvatarCatalog.Find(id) is not null
                     ? AvatarCatalog.GlyphOf(id)
                     : "🎬";
-            var width = Math.Max(MinClipWidth, clip.Dur * Pps);
+            var width = ClipWidth(clip);
 
             var gradient = new LinearGradientBrush
             {
@@ -1834,10 +1845,13 @@ namespace Novel.Views
                 Tag = TrackContentTag,
             };
             var hasText = clip.Text.Length > 0;
+            var seconds = hasText ? TrackLayoutService.SpeechSeconds(clip.Text) : 0;
             ToolTipService.SetToolTip(box, hasText
-                ? "按住左右拖动改时间 · 拖动右缘 ⇔ 横向拉长 · 双击编辑台词"
-                : "空台词 · 双击填写台词 · 按住左右拖动改时间 · 拖动右缘 ⇔ 横向拉长");
+                ? $"{clip.Text}\n按 1 秒 3 字折算：{seconds:0.0} 秒 · 拖动改时间 · 右缘拉伸 · 双击编辑台词"
+                : "空台词 · 双击填写台词 · 时长按 1 秒 3 字折算 · 拖动改时间 · 右缘拉伸");
 
+            // 短台词胶囊隐藏名称 / 时间列，保留头像、徽章、台词（自动省略）与拉伸把手
+            var compact = width < 168;
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 头像
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });   // 类型徽章
@@ -1899,6 +1913,7 @@ namespace Novel.Views
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 0, 6, 0),
             };
+            if (compact) label.Visibility = Visibility.Collapsed;
             Grid.SetColumn(label, 2);
             grid.Children.Add(label);
 
@@ -1911,6 +1926,7 @@ namespace Novel.Views
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 0, 6, 0),
             };
+            if (compact) text.Visibility = Visibility.Collapsed;
             Grid.SetColumn(text, 3);
             grid.Children.Add(text);
 
@@ -1922,6 +1938,7 @@ namespace Novel.Views
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 6, 0),
             };
+            if (compact) time.Visibility = Visibility.Collapsed;
             Grid.SetColumn(time, 4);
             grid.Children.Add(time);
 
@@ -1983,7 +2000,8 @@ namespace Novel.Views
                 var dur = Math.Clamp(resizeOriginDur + dx / Pps, 0.5, TrackSeconds - clip.Start);
                 if (Math.Abs(dur - clip.Dur) < 0.001) return;
                 clip.Dur = dur;
-                var w = Math.Max(MinClipWidth, clip.Dur * Pps);
+                clip.DurManual = true;                  // 手动拉伸优先于按字数折算
+                var w = ClipWidth(clip);
                 box.Width = w;
                 ((RectangleGeometry)box.Clip).Rect = new Windows.Foundation.Rect(0, 0, w, LaneHeight - 14);
                 ViewModel.SaveStatus = "未保存";
@@ -2019,7 +2037,7 @@ namespace Novel.Views
                     new CtxItem("✏️ 编辑台词", () => _ = EditClipDialogAsync(clip), "双击"),
                     new CtxItem("⚙️ 在检查条中设置", () => SelectClip(lane, clip)),
                     new CtxItem("⏱ 延长 1 秒", () => ExtendClip(clip, 1)),
-                    new CtxItem("➕ 在其后插入片段", () => InsertClipAt(clip.Start + clip.Dur, lane), "30 秒"),
+                    new CtxItem("➕ 在其后插入片段", () => InsertClipAt(clip.Start + clip.Dur, lane), "空台词"),
                     CtxItem.Line(),
                     new CtxItem("▶️ 从此处播放", () => PlayTrackFrom(clip.Start)),
                     CtxItem.Line(),
@@ -2595,7 +2613,7 @@ namespace Novel.Views
                 foreach (var clip in lanes[i].Clips)
                 {
                     var x0 = clip.Start * Pps;
-                    var x1 = x0 + Math.Max(MinClipWidth, clip.Dur * Pps);
+                    var x1 = x0 + ClipWidth(clip);
                     if (p.X >= x0 - 6 && p.X <= x1 + 6) return (clip, i);
                 }
             }
@@ -2721,7 +2739,7 @@ namespace Novel.Views
                 foreach (var (clip, laneIndex) in ResolveLinkedClips(mark, evt, lanes))
                 {
                     // 终点取片段的视觉中心（含最小宽度兜底），与 HitClipAt 的命中范围一致
-                    var ex = clip.Start * Pps + Math.Max(MinClipWidth, clip.Dur * Pps) / 2;
+                    var ex = clip.Start * Pps + ClipWidth(clip) / 2;
                     var ey = laneBandTop + laneIndex * LaneHeight + LaneHeight / 2;
 
                     DrawDashedCurve(canvas, from, new Windows.Foundation.Point(ex, ey), brush);
@@ -3109,23 +3127,29 @@ namespace Novel.Views
                 Minimum = 0,
                 Maximum = TrackSeconds,
             };
-            var dur = new NumberBox
+            var durInfo = new TextBlock
             {
-                Header = "时长（秒）",
-                Value = clip.Dur,
-                Minimum = 0.5,
-                Maximum = TrackSeconds,
+                FontSize = 12,
+                Foreground = Res("WenshuInkTertiaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
             };
+
+            void RefreshDurInfo()
+            {
+                var seconds = TrackLayoutService.SpeechSeconds(text.Text);
+                durInfo.Text = seconds > 0
+                    ? $"时长按 1 秒 3 字自动折算：{seconds:0.0} 秒（{TrackLayoutService.SpeechCharCount(text.Text)} 字）"
+                    : "填写台词后按 1 秒 3 字自动折算时长";
+            }
+            text.TextChanged += (_, _) => RefreshDurInfo();
+            RefreshDurInfo();
 
             var panel = new StackPanel { Spacing = 10 };
             panel.Children.Add(text);
             panel.Children.Add(type);
-            panel.Children.Add(new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children = { start, dur },
-            });
+            panel.Children.Add(start);
+            panel.Children.Add(durInfo);
 
             var dialog = new ContentDialog
             {
@@ -3149,11 +3173,17 @@ namespace Novel.Views
             }
             else if (result == ContentDialogResult.Primary)
             {
-                clip.Text = text.Text.Trim();
-                clip.Type = type.SelectedItem as string ?? clip.Type;
-                clip.Label = clip.Type;
+                var newText = text.Text.Trim();
+                var newType = type.SelectedItem as string ?? clip.Type;
+                var contentChanged = clip.Text != newText || clip.Type != newType;
+                clip.Text = newText;
+                clip.Type = newType;
+                clip.Label = newType;
                 clip.Start = ClampTime(start.Value);
-                clip.Dur = Math.Clamp(dur.Value, 0.5, TrackSeconds - clip.Start);
+                if (contentChanged) clip.DurManual = false;    // 内容变更即重新按字数折算
+                if (!clip.DurManual && !TrackLayoutService.ApplySpeechDuration(clip) && newText.Length == 0)
+                    clip.Dur = DefaultClipDur;                 // 空台词恢复占位时长
+                EnsureTrackSecondsFor(clip);
             }
             else
             {
@@ -3196,14 +3226,19 @@ namespace Novel.Views
                 Content = input,
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            lane.Clips.Add(new TrackClip
+            var speech = input.Text.Trim();
+            var dur = TrackLayoutService.SpeechSeconds(speech);
+            if (dur <= 0) dur = DefaultClipDur;                 // 空台词保留占位
+            var clip = new TrackClip
             {
-                Start = Math.Min(ClampTime(_playheadTime), TrackSeconds - DefaultClipDur),
-                Dur = DefaultClipDur,
+                Start = Math.Min(ClampTime(_playheadTime), Math.Max(0, TrackSeconds - dur)),
+                Dur = dur,
                 Type = "对话",
                 Label = "对话",
-                Text = input.Text.Trim(),
-            });
+                Text = speech,
+            };
+            lane.Clips.Add(clip);
+            EnsureTrackSecondsFor(clip);
             ViewModel.SaveStatus = "未保存";
             BuildTrack();
         }
@@ -3621,6 +3656,7 @@ namespace Novel.Views
         public void ExtendClip(TrackClip clip, double seconds)
         {
             clip.Dur = Math.Clamp(clip.Dur + seconds, 0.5, TrackSeconds - clip.Start);
+            clip.DurManual = true;                  // 手动调整优先于按字数折算
             ViewModel.SaveStatus = "未保存";
             BuildTrack();
         }
