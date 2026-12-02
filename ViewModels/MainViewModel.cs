@@ -179,12 +179,12 @@ namespace Novel.ViewModels
         public void CancelAudioExport() => AudioExportCts?.Cancel();
 
         /// <summary>
-        /// 当前锁定的轨道所属人物 Id：null 表示未锁定（人物池全部可选）；
-        /// Guid.Empty 表示旁白轨；其余为具体人物。一条轨道只允许放同一人物的片段。
+        /// 当前聚焦的轨道所属人物 Id：null 表示未聚焦；Guid.Empty 表示旁白轨；其余为具体人物。
+        /// 仅用于高亮与默认落点，不限制人物池拖入；一条轨道只允许放同一人物的片段由落点处理。
         /// </summary>
         [ObservableProperty] private Guid? _activeLaneCharId;
 
-        /// <summary>当前锁定轨道的显示名，用于人物池提示。</summary>
+        /// <summary>当前聚焦轨道的显示名，用于人物池提示。</summary>
         [ObservableProperty] private string _activeLaneName = "";
 
         // ———— 人物池：最多直显 6 人，其余走「··· 更多」选择器 ————
@@ -631,8 +631,9 @@ namespace Novel.ViewModels
         {
             // 对话 / 旁白片段时长统一按「1 秒 3 个字」由台词折算（空台词与手动拉伸过的保留）
             TrackLayoutService.ApplySpeechDurations(project);
-            // 折算后时长变化，同泳道片段可能重叠，按时间顺序依次拉开；示例书稿 / 新建作品不参与。
-            var adapted = filePath is null ? 0 : TrackLayoutService.AdaptImported(project);
+            // 折算后时长变化，跨泳道片段可能重叠；全章按时间顺序首尾排开，
+            // 任意两段都不重叠，这条链同时是虚线连接与配音的顺序（所有工程均适用）。
+            var adapted = TrackLayoutService.AdaptImported(project);
 
             // 导入工程时为没有指定头像的人物绑定内置插画头像
             AssignDefaultAvatars(project);

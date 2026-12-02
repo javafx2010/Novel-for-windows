@@ -172,6 +172,36 @@ namespace Novel.Views
         private Canvas? _overlay;
         private Canvas? _links;
         private Canvas? _linkDraft;
+        private Canvas? _dialogueChain;
+
+        // 对话链曲线与播放特效
+        private readonly List<ChainLink> _chainLinks = new();
+        private Ellipse? _chainSpark;
+        private Ellipse? _chainHalo;
+        private Microsoft.UI.Dispatching.DispatcherQueueTimer? _chainFxTimer;
+        private double _chainFxPhase;
+        private TrackClip? _chainActiveClip;
+        private double _chainRatio;
+
+        // 轨道头排序拖动中：整行以 RenderTransform 浮动，连线端点需同步加这个 Y 偏移
+        private TrackLane? _floatingLane;
+        private double _floatingLaneDy;
+
+        private double LaneFloatOffset(TrackLane? lane) =>
+            lane is not null && ReferenceEquals(lane, _floatingLane) ? _floatingLaneDy : 0;
+
+        /// <summary>
+        /// 一条首尾相连的对话曲线。保存底层 Figure / Segment / Arrow 引用，
+        /// 拖动片段时只需原地改控制点即可让曲线跟随，无需重建画布或图元。
+        /// </summary>
+        private sealed class ChainLink
+        {
+            public Microsoft.UI.Xaml.Shapes.Path Dashed = null!;
+            public Microsoft.UI.Xaml.Shapes.Path Glow = null!;
+            public Polygon Arrow = null!;
+            public TrackClip FromClip = null!;
+            public Windows.Foundation.Point P0, P1, P2, P3;
+        }
 
         // 抓手（平移）模式：顶部切换按钮开启后，画布空白处按住左右拖动时间轴
         private bool _panMode;
@@ -224,6 +254,7 @@ namespace Novel.Views
             if (_overlay is not null) _overlay.Height = target;
             if (_links is not null) _links.Height = target;
             if (_linkDraft is not null) _linkDraft.Height = target;
+            if (_dialogueChain is not null) _dialogueChain.Height = target;
             if (_playhead is not null) _playhead.Height = target;
             if (_playheadHit is not null) _playheadHit.Height = target;
             if (_panLayer is not null) _panLayer.Height = target;
@@ -263,6 +294,7 @@ namespace Novel.Views
             TtsService.Instance.Stop();
             BgmService.Instance.Stop();
             _playheadScrollTimer?.Stop();
+            _chainFxTimer?.Stop();
             _playheadDragging = false;
             ClearClipHighlight();
             ViewModel.PropertyChanged -= OnExportStateChanged;
@@ -442,6 +474,13 @@ namespace Novel.Views
             _overlay = null;
             _links = null;
             _linkDraft = null;
+            _dialogueChain = null;
+            _chainLinks.Clear();
+            _chainSpark = null;
+            _chainHalo = null;
+            _floatingLane = null;
+            _floatingLaneDy = 0;
+            StopChainFx();
             _linkSource = null;
             _linkHover = null;
             _playhead = null;
@@ -462,6 +501,9 @@ namespace Novel.Views
                 return;
             }
             var track = Track;
+            // 每次重建都按时间顺序跨泳道串行：任意两段对话不重叠，虚线链与配音顺序都取自这条链
+            // 幂等；编辑入口已各自标记「未保存」，此处不改变保存状态
+            TrackLayoutService.SerializeChapter(track);
             // 每次重建都保证末尾有一条预留空轨道：拖入人物绑定后会自动补上下一条
             EnsureSpareLane(track);
 
@@ -536,6 +578,8 @@ namespace Novel.Views
             BuildOverlay(rows.Count + 1, TrackGrid.Height, validScenes);
             // 事件 → 人物片段的虚线关联
             BuildEventLinks(validEvents, track.Lanes);
+            // 对话链曲线（上层，播放时带流光特效；不拦截点击）
+            BuildDialogueChain(rows.Count + 1);
             // 抓手模式命中层（最上层，仅切换为抓手模式时参与命中测试）
             BuildPanLayer(rows.Count + 1);
 
@@ -543,6 +587,8 @@ namespace Novel.Views
             ApplySelectionVisual();
             ApplyLaneLockVisual();
             UpdatePlayButton();
+            // 播放过程中若画布被重建，恢复特效计时器（片段开始事件会重新定位流光）
+            if (TtsService.Instance.IsActive) StartChainFx();
             // 人物泳道是「本章出场人物」的权威来源：增删 / 重排轨道后同步右栏卡片
             ViewModel.SyncChapterCharactersFromTrack();
         }
@@ -663,29 +709,34 @@ namespace Novel.Views
                     if (index >= 0 && index < Track.Lanes.Count) hitLane = Track.Lanes[index];
                 }
 
-                // 兜底校验（人物池视觉过滤可能被右键菜单 / 其他入口绕过）：
-                // 1) 已锁定轨道时只允许该人物；2) 落在已有角色的轨道时必须是同一人物
-                if (ViewModel.ActiveLaneCharId is Guid locked && locked != charId)
-                {
-                    ViewModel.TtsStatus = $"「{ViewModel.ActiveLaneName}」轨道已锁定 · 只能放入该人物的片段";
-                    return;
-                }
-                if (hitLane is not null && !hitLane.Unbound && hitLane.CharId != charId)
-                {
-                    ViewModel.TtsStatus = $"「{hitLane.Name}」轨道只允许同一人物 · 请拖到预留空轨道为其他人物新建轨道";
-                    return;
-                }
-
+                // 一条轨道只放同一人物；拖到别人的轨道不再直接拒绝，
+                // 而是自动改投到该人物自己的轨道（已有则复用，否则占用预留空轨道 / 新建一条）。
+                // 这样「拖入」始终成功，也不会把不同人物混进同一条轨道。
+                var mismatched = hitLane is not null && !hitLane.Unbound && hitLane.CharId != charId;
                 TrackLane target;
-                if (hitLane is not null)
+                if (!mismatched && hitLane is not null)
                 {
                     if (hitLane.Unbound) BindLane(hitLane, character);
                     target = hitLane;
                 }
                 else
                 {
-                    target = Track.Lanes.FirstOrDefault(l => !l.Unbound && l.CharId == charId)
-                        ?? (charId == Guid.Empty ? CreateNarrationLane() : CreateCharacterLane(character!));
+                    target = Track.Lanes.FirstOrDefault(l => !l.Unbound && l.CharId == charId)!;
+                    if (target is null)
+                    {
+                        var spare = Track.Lanes.FirstOrDefault(l => l.Unbound);
+                        if (spare is not null)
+                        {
+                            BindLane(spare, character);
+                            target = spare;
+                        }
+                        else
+                        {
+                            target = charId == Guid.Empty
+                                ? CreateNarrationLane()
+                                : CreateCharacterLane(character!);
+                        }
+                    }
                 }
 
                 target.Clips.Add(new TrackClip
@@ -696,7 +747,10 @@ namespace Novel.Views
                     Label = charId == Guid.Empty ? "旁白" : "对话",
                 });
                 ViewModel.SaveStatus = "未保存";
-                ViewModel.TtsStatus = $"已把片段加入「{target.Name}」· {Clock(start)}";
+                var rerouted = mismatched && hitLane is not null
+                    ? $" · 「{hitLane.Name}」轨道只放同一人物，已自动改投"
+                    : "";
+                ViewModel.TtsStatus = $"已把片段加入「{target.Name}」· {Clock(start)}{rerouted}";
 
                 // 拖放事件派发期间不销毁目标元素树，下一轮 UI 调度再重建画布
                 if (App.DispatcherQueue is not null)
@@ -1220,7 +1274,7 @@ namespace Novel.Views
                 Canvas.SetLeft(box, mark.Start * Pps);
                 Canvas.SetTop(box, 5);
                 TrackDragHelpers.AttachDrag(box, () => mark, () => Pps, TrackSeconds,
-                    () => ViewModel.SaveStatus = "未保存", () => BuildTrack());
+                    () => { ViewModel.SaveStatus = "未保存"; RefreshTrackCurves(); }, () => BuildTrack());
 
                 // 右缘拉伸改时长：Pointer 驱动，按抓取点增量计算，避免按下瞬间跳变
                 double resizeGrabX = 0;
@@ -1252,6 +1306,7 @@ namespace Novel.Views
                     mark.Dur = dur;
                     box.Width = Math.Max(50, mark.Dur * Pps);
                     ViewModel.SaveStatus = "未保存";
+                    RefreshTrackCurves();
                     e.Handled = true;
                 };
                 void FinishResize(PointerRoutedEventArgs e)
@@ -1688,6 +1743,9 @@ namespace Novel.Views
                     cell.RenderTransform = new TranslateTransform { Y = dy };
                     Canvas.SetZIndex(cell, 5);
                 }
+                _floatingLane = lane;
+                _floatingLaneDy = dy;
+                RefreshTrackCurves();
                 var oldIndex = Track.Lanes.IndexOf(lane);
                 // 末尾预留空轨固定在最后，不参与排序
                 var lastSortable = Track.Lanes.FindLastIndex(l => !l.Unbound);
@@ -1714,6 +1772,8 @@ namespace Novel.Views
                         cell.RenderTransform = null;
                         Canvas.SetZIndex(cell, 0);
                     }
+                    _floatingLane = null;
+                    _floatingLaneDy = 0;
                     var oldIndex = Track.Lanes.IndexOf(lane);
                     if (oldIndex >= 0 && target != oldIndex)
                     {
@@ -1721,6 +1781,10 @@ namespace Novel.Views
                         Track.Lanes.Insert(Math.Min(target, Track.Lanes.Count), lane);
                         ViewModel.SaveStatus = "未保存";
                         BuildTrack(); // 末尾会重排并同步右栏出场人物卡
+                    }
+                    else
+                    {
+                        RefreshTrackCurves();   // 未改变顺序：把曲线端点复位到原位
                     }
                     _laneDragEndTick = Environment.TickCount64; // 抑制松手后短时内的误点击锁定
                     e.Handled = true;
@@ -2005,6 +2069,7 @@ namespace Novel.Views
                 box.Width = w;
                 ((RectangleGeometry)box.Clip).Rect = new Windows.Foundation.Rect(0, 0, w, LaneHeight - 14);
                 ViewModel.SaveStatus = "未保存";
+                RefreshTrackCurves();
                 e.Handled = true;
             };
             void FinishResize(PointerRoutedEventArgs e)
@@ -2024,7 +2089,7 @@ namespace Novel.Views
             grip.PointerCanceled += (_, e) => FinishResize(e);
 
             TrackDragHelpers.AttachDrag(box, () => clip, () => Pps, TrackSeconds,
-                () => ViewModel.SaveStatus = "未保存", () => BuildTrack());
+                () => { ViewModel.SaveStatus = "未保存"; RefreshTrackCurves(); }, () => BuildTrack());
             // 点击选中 → 检查条；同一片段二次点击不重绘，保证双击可触发
             box.Tapped += (_, _) => SelectClip(lane, clip);
             box.DoubleTapped += (_, _) => _ = EditClipDialogAsync(clip);
@@ -2091,12 +2156,13 @@ namespace Novel.Views
             }
         }
 
-        // ———— 轨道锁定：一条轨道只允许同一人物 ————
+        // ———— 轨道聚焦：高亮当前轨道，不限制人物池拖入 ————
 
         /// <summary>
-        /// 点击人物泳道（轨道头或轨道内空白/片段）锁定该轨道人物，右栏人物池随即只保留该人物可选；
-        /// 点击标尺 / 场景带 / 事件轨道 / 预留空轨道时解除锁定。
-        /// 锁定为幂等（不做 toggle），避免双击编辑片段时把锁定误解除。
+        /// 点击人物泳道（轨道头或轨道内空白/片段）聚焦该轨道，右栏人物池高亮对应 chip；
+        /// 点击标尺 / 场景带 / 事件轨道 / 预留空轨道时取消聚焦。
+        /// 聚焦只是视觉提示与默认落点，不禁用其他人物：拖入别的轨道会自动改投到各自轨道。
+        /// 幂等（不做 toggle），避免双击编辑片段时把聚焦误解除。
         /// </summary>
         private void OnTrackGridTapped(object sender, TappedRoutedEventArgs e)
         {
@@ -2145,7 +2211,7 @@ namespace Novel.Views
                 && ViewModel.ActiveLaneName == name) return;
             ViewModel.ActiveLaneCharId = lane.CharId;
             ViewModel.ActiveLaneName = name;
-            ViewModel.TtsStatus = $"已锁定「{name}」轨道 · 人物池仅该人物可选";
+            ViewModel.TtsStatus = $"已聚焦「{name}」轨道 · 人物池仍可拖入其他人物";
             ApplyLaneLockVisual();
         }
 
@@ -2155,7 +2221,7 @@ namespace Novel.Views
                 && ViewModel.ActiveLaneName.Length == 0) return;
             ViewModel.ActiveLaneCharId = null;
             ViewModel.ActiveLaneName = "";
-            ViewModel.TtsStatus = "已解除轨道锁定 · 人物池全部可选";
+            ViewModel.TtsStatus = "已取消轨道聚焦";
             ApplyLaneLockVisual();
         }
 
@@ -2163,7 +2229,7 @@ namespace Novel.Views
         private void ApplyLaneLockVisual()
         {
             var active = ViewModel.ActiveLaneCharId;
-            // 锁定的轨道若已被删除，自动解除，避免人物池永久只剩一个人
+            // 聚焦的轨道若已被删除，自动取消，避免高亮指向不存在的轨道
             if (active is Guid id
                 && !_laneHeads.Keys.Any(l => !l.Unbound && l.CharId == id))
             {
@@ -2469,6 +2535,7 @@ namespace Novel.Views
                 mark.Dur = dur;
                 box.Width = Math.Max(MinEventWidth, mark.Dur * Pps);
                 ViewModel.SaveStatus = "未保存";
+                RefreshTrackCurves();
                 e.Handled = true;
             };
             void FinishResize(PointerRoutedEventArgs e)
@@ -2488,7 +2555,7 @@ namespace Novel.Views
             grip.PointerCanceled += (_, e) => FinishResize(e);
 
             TrackDragHelpers.AttachDrag(box, () => mark, () => Pps, TrackSeconds,
-                () => ViewModel.SaveStatus = "未保存", () => BuildTrack());
+                () => { ViewModel.SaveStatus = "未保存"; RefreshTrackCurves(); }, () => BuildTrack());
             box.DoubleTapped += (_, _) => ViewModel.EditEventCommand.Execute(evt);
             box.RightTapped += (sender, e) =>
             {
@@ -2699,6 +2766,250 @@ namespace Novel.Views
             BuildTrack();
         }
 
+        /// <summary>
+        /// 按时间顺序把相邻对话片段首尾「直接连起来」：三次贝塞尔虚线曲线从前一段右端
+        /// 平滑绕到下一段左端（跨泳道呈 S 形），末端箭头标出配音流向。
+        /// 链顺序取自 TrackLayoutService.OrderDialogues，与试听、语音导出完全同源。
+        /// 该层位于胶囊之上但不拦截点击，曲线只经过片段之间的空白区，不压住台词文字。
+        /// 播放时由 StartChainFx 驱动：虚线流动、已播链段点亮、流光点沿曲线前进。
+        /// </summary>
+        private void BuildDialogueChain(int rowCount)
+        {
+            var canvas = new Canvas
+            {
+                Width = BoardTrackWidth,
+                Height = TrackGrid.Height,
+                IsHitTestVisible = false,
+                Background = new SolidColorBrush(GColors.Transparent),
+            };
+            _dialogueChain = canvas;
+            _chainLinks.Clear();
+
+            var chain = TrackLayoutService.OrderDialogues(Track);
+            var accent = AccentColor;
+            var idle = new SolidColorBrush(Color.FromArgb(165, accent.R, accent.G, accent.B));
+            var hot = new SolidColorBrush(Color.FromArgb(255, 255, 196, 92));
+
+            for (var i = 1; i < chain.Count; i++)
+            {
+                var prev = chain[i - 1];
+                var next = chain[i];
+
+                var dashed = new Microsoft.UI.Xaml.Shapes.Path
+                {
+                    Stroke = idle,
+                    StrokeThickness = 1.6,
+                    StrokeDashArray = new DoubleCollection { 5, 4 },
+                    IsHitTestVisible = false,
+                };
+                var glow = new Microsoft.UI.Xaml.Shapes.Path
+                {
+                    Stroke = hot,
+                    StrokeThickness = 3.0,
+                    Opacity = 0,
+                    IsHitTestVisible = false,
+                };
+                // 末端箭头：拖动时随曲线切线一起更新
+                var arrow = new Polygon { Fill = idle, IsHitTestVisible = false };
+                canvas.Children.Add(dashed);
+                canvas.Children.Add(glow);
+                canvas.Children.Add(arrow);
+
+                var link = new ChainLink
+                {
+                    Dashed = dashed,
+                    Glow = glow,
+                    Arrow = arrow,
+                    FromClip = prev.Clip,
+                };
+                _chainLinks.Add(link);
+                var (p0, p1, p2, p3) = ChainPoints(prev, next, i);
+                ApplyChainGeometry(link, p0, p1, p2, p3);
+            }
+
+            // 流光点：外层光晕 + 内核，播放时沿当前链段曲线前进
+            _chainHalo = new Ellipse
+            {
+                Width = 20,
+                Height = 20,
+                Fill = new SolidColorBrush(Color.FromArgb(90, 255, 196, 92)),
+                Opacity = 0,
+                IsHitTestVisible = false,
+            };
+            _chainSpark = new Ellipse
+            {
+                Width = 7,
+                Height = 7,
+                Fill = new SolidColorBrush(Color.FromArgb(255, 255, 226, 164)),
+                Opacity = 0,
+                IsHitTestVisible = false,
+            };
+            canvas.Children.Add(_chainHalo);
+            canvas.Children.Add(_chainSpark);
+
+            Grid.SetRow(canvas, 0);
+            Grid.SetRowSpan(canvas, rowCount);
+            Grid.SetColumn(canvas, 1);
+            TrackGrid.Children.Add(canvas);
+        }
+
+        private static PathGeometry CurveGeometry(
+            Windows.Foundation.Point p0, Windows.Foundation.Point p1,
+            Windows.Foundation.Point p2, Windows.Foundation.Point p3)
+        {
+            var figure = new PathFigure { StartPoint = p0 };
+            figure.Segments.Add(new BezierSegment { Point1 = p1, Point2 = p2, Point3 = p3 });
+            var geometry = new PathGeometry();
+            geometry.Figures.Add(figure);
+            return geometry;
+        }
+
+        /// <summary>按相邻两片段的当前位置计算贝塞尔四个控制点（拖动中随时可重算）。</summary>
+        private (Windows.Foundation.Point P0, Windows.Foundation.Point P1,
+            Windows.Foundation.Point P2, Windows.Foundation.Point P3) ChainPoints(
+            TrackLayoutService.DialogueNode prev, TrackLayoutService.DialogueNode next, int i)
+        {
+            var laneBandTop = RulerHeight + SceneLaneHeight;
+            var p0 = new Windows.Foundation.Point(
+                prev.Clip.Start * Pps + ClipWidth(prev.Clip),
+                laneBandTop + prev.LaneIndex * LaneHeight + LaneHeight / 2 + LaneFloatOffset(prev.Lane));
+            // 短胶囊有最小可视宽度，低缩放时可能反超下一段起点；保证曲线始终朝前
+            var p3 = new Windows.Foundation.Point(
+                Math.Max(next.Clip.Start * Pps, p0.X + 18),
+                laneBandTop + next.LaneIndex * LaneHeight + LaneHeight / 2 + LaneFloatOffset(next.Lane));
+
+            var dx = Math.Max(36, p3.X - p0.X);
+            // 水平切线进出：跨泳道自然形成 S 形；同泳道时轻微起伏，避免看起来像直尺线
+            var sameLane = Math.Abs(p3.Y - p0.Y) < 1;
+            var arc = sameLane ? (i % 2 == 0 ? -12d : 12d) : 0d;
+            var p1 = new Windows.Foundation.Point(p0.X + dx * 0.45, p0.Y + arc);
+            var p2 = new Windows.Foundation.Point(p3.X - dx * 0.45, p3.Y - arc);
+            return (p0, p1, p2, p3);
+        }
+
+        /// <summary>原地写入控制点：曲线、高亮层、箭头与特效取点全部同步，不新增 / 销毁图元。</summary>
+        private static void ApplyChainGeometry(ChainLink link,
+            Windows.Foundation.Point p0, Windows.Foundation.Point p1,
+            Windows.Foundation.Point p2, Windows.Foundation.Point p3)
+        {
+            link.P0 = p0; link.P1 = p1; link.P2 = p2; link.P3 = p3;
+
+            // 整体替换 Data / Points：WinUI 中改 PathFigure 的嵌套属性不保证触发重绘，
+            // 赋新几何对象才会让曲线立刻跟着走；Path / Polygon 元素本身保持复用。
+            var geo = CurveGeometry(p0, p1, p2, p3);
+            var glowGeo = CurveGeometry(p0, p1, p2, p3);
+            link.Dashed.Data = geo;
+            link.Glow.Data = glowGeo;
+
+            var angle = Math.Atan2(p3.Y - p2.Y, p3.X - p2.X);
+            const double size = 6;
+            link.Arrow.Points = new PointCollection
+            {
+                p3,
+                new Windows.Foundation.Point(p3.X - size * Math.Cos(angle - 0.45), p3.Y - size * Math.Sin(angle - 0.45)),
+                new Windows.Foundation.Point(p3.X - size * Math.Cos(angle + 0.45), p3.Y - size * Math.Sin(angle + 0.45)),
+            };
+        }
+
+        /// <summary>
+        /// 片段拖动 / 拉伸过程中实时重排对话链：重新按时间排序，把新首尾位置写回既有曲线。
+        /// 只改几何属性，不重建画布，因此不会打断 Pointer 捕获或重置播放特效。
+        /// 片段数量变化（增删）时链段数对不上，交给松手后的 BuildTrack 重建。
+        /// </summary>
+        private void RefreshDialogueChain()
+        {
+            if (_dialogueChain is null || _chainLinks.Count == 0) return;
+            var chain = TrackLayoutService.OrderDialogues(Track);
+            if (chain.Count - 1 != _chainLinks.Count) return;
+            for (var i = 1; i < chain.Count; i++)
+            {
+                var link = _chainLinks[i - 1];
+                link.FromClip = chain[i - 1].Clip;   // 顺序可能因拖动而改变，特效按新的链序点亮
+                var (p0, p1, p2, p3) = ChainPoints(chain[i - 1], chain[i], i);
+                ApplyChainGeometry(link, p0, p1, p2, p3);
+            }
+        }
+
+        private static Windows.Foundation.Point BezierPoint(ChainLink link, double t)
+        {
+            var u = 1 - t;
+            return new Windows.Foundation.Point(
+                u * u * u * link.P0.X + 3 * u * u * t * link.P1.X + 3 * u * t * t * link.P2.X + t * t * t * link.P3.X,
+                u * u * u * link.P0.Y + 3 * u * u * t * link.P1.Y + 3 * u * t * t * link.P2.Y + t * t * t * link.P3.Y);
+        }
+
+        /// <summary>播放时启动对话链特效：虚线流动、已播链段点亮、流光点沿曲线跟随朗读进度。</summary>
+        private void StartChainFx()
+        {
+            if (_chainFxTimer is null)
+            {
+                _chainFxTimer = App.DispatcherQueue?.CreateTimer();
+                if (_chainFxTimer is not null)
+                {
+                    _chainFxTimer.Interval = TimeSpan.FromMilliseconds(33);
+                    _chainFxTimer.Tick += OnChainFxTick;
+                }
+            }
+            _chainFxPhase = 0;
+            _chainActiveClip = null;
+            _chainRatio = 0;
+            _chainFxTimer?.Start();
+        }
+
+        private void StopChainFx()
+        {
+            _chainFxTimer?.Stop();
+            _chainFxPhase = 0;
+            _chainActiveClip = null;
+            _chainRatio = 0;
+            foreach (var link in _chainLinks)
+            {
+                link.Glow.Opacity = 0;
+                link.Dashed.StrokeDashOffset = 0;
+            }
+            if (_chainSpark is not null) _chainSpark.Opacity = 0;
+            if (_chainHalo is not null) _chainHalo.Opacity = 0;
+        }
+
+        private void OnChainFxTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+        {
+            if (_dialogueChain is null || _chainLinks.Count == 0) return;
+            if (!TtsService.Instance.IsActive) { StopChainFx(); return; }
+            if (TtsService.Instance.IsPaused) return;   // 暂停时冻结画面
+
+            _chainFxPhase += 1;
+            // 虚线沿配音方向持续流动
+            foreach (var link in _chainLinks)
+                link.Dashed.StrokeDashOffset = -_chainFxPhase * 0.8;
+
+            // 当前朗读片段对应的链段：之前的全部点亮，当前段流光，之后的保持常态。
+            // 朗读链尾片段时没有出边曲线，全部链段视为已播完。
+            var active = _chainActiveClip is null
+                ? -1
+                : _chainLinks.FindIndex(l => ReferenceEquals(l.FromClip, _chainActiveClip));
+            var atTail = active < 0 && _chainActiveClip is not null;
+            for (var i = 0; i < _chainLinks.Count; i++)
+                _chainLinks[i].Glow.Opacity = atTail || i < active ? 0.85 : i == active ? 0.35 : 0;
+
+            if (_chainSpark is null || _chainHalo is null) return;
+            if (active < 0 || active >= _chainLinks.Count)
+            {
+                _chainSpark.Opacity = 0;
+                _chainHalo.Opacity = 0;
+                return;
+            }
+
+            var point = BezierPoint(_chainLinks[active], Math.Clamp(_chainRatio, 0, 1));
+            var pulse = 1 + 0.22 * Math.Sin(_chainFxPhase * 0.28);
+            _chainSpark.Opacity = 1;
+            _chainHalo.Opacity = 0.9;
+            _chainHalo.Width = _chainHalo.Height = 20 * pulse;
+            Canvas.SetLeft(_chainSpark, point.X - 3.5);
+            Canvas.SetTop(_chainSpark, point.Y - 3.5);
+            Canvas.SetLeft(_chainHalo, point.X - 10 * pulse);
+            Canvas.SetTop(_chainHalo, point.Y - 10 * pulse);
+        }
+
         private void BuildEventLinks(List<TrackMark> marks, List<TrackLane> lanes)
         {
             var canvas = new Canvas
@@ -2720,6 +3031,22 @@ namespace Novel.Views
             };
             _linkDraft = draft;
 
+            PaintEventLinks(canvas, marks, lanes);
+
+            Grid.SetRow(canvas, 0);
+            Grid.SetRowSpan(canvas, TrackGrid.RowDefinitions.Count);
+            Grid.SetColumn(canvas, 1);
+            TrackGrid.Children.Add(canvas);
+
+            Grid.SetRow(draft, 0);
+            Grid.SetRowSpan(draft, TrackGrid.RowDefinitions.Count);
+            Grid.SetColumn(draft, 1);
+            TrackGrid.Children.Add(draft);
+        }
+
+        /// <summary>把「事件 → 对话片段」关联虚线画进指定画布（构建与拖动刷新共用）。</summary>
+        private void PaintEventLinks(Canvas canvas, List<TrackMark> marks, List<TrackLane> lanes)
+        {
             var laneBandTop = RulerHeight + SceneLaneHeight;
             foreach (var mark in marks)
             {
@@ -2740,7 +3067,8 @@ namespace Novel.Views
                 {
                     // 终点取片段的视觉中心（含最小宽度兜底），与 HitClipAt 的命中范围一致
                     var ex = clip.Start * Pps + ClipWidth(clip) / 2;
-                    var ey = laneBandTop + laneIndex * LaneHeight + LaneHeight / 2;
+                    var ey = laneBandTop + laneIndex * LaneHeight + LaneHeight / 2
+                        + LaneFloatOffset(lanes[laneIndex]);
 
                     DrawDashedCurve(canvas, from, new Windows.Foundation.Point(ex, ey), brush);
                     var dot = new Ellipse
@@ -2755,16 +3083,20 @@ namespace Novel.Views
                     canvas.Children.Add(dot);
                 }
             }
+        }
 
-            Grid.SetRow(canvas, 0);
-            Grid.SetRowSpan(canvas, TrackGrid.RowDefinitions.Count);
-            Grid.SetColumn(canvas, 1);
-            TrackGrid.Children.Add(canvas);
-
-            Grid.SetRow(draft, 0);
-            Grid.SetRowSpan(draft, TrackGrid.RowDefinitions.Count);
-            Grid.SetColumn(draft, 1);
-            TrackGrid.Children.Add(draft);
+        /// <summary>
+        /// 片段 / 事件框拖动或拉伸时，两类连线一起跟随：对话链原地改控制点，
+        /// 事件关联虚线按当前落点重画（该层不参与命中测试，清空重画不影响指针捕获）。
+        /// </summary>
+        private void RefreshTrackCurves()
+        {
+            RefreshDialogueChain();
+            if (_links is null) return;
+            var marks = Track.Events
+                .Where(m => ViewModel.TimelineEvents.Any(e => e.Id == m.RefId)).ToList();
+            _links.Children.Clear();
+            PaintEventLinks(_links, marks, Track.Lanes);
         }
 
         /// <summary>三次贝塞尔虚线：采样后按 7px 实 / 5px 虚 分段绘制（避免依赖 StrokeDashArray）。</summary>
@@ -3253,11 +3585,6 @@ namespace Novel.Views
                 ViewModel.TtsStatus = "请先在左侧选择或新建一个章节";
                 return;
             }
-            if (ViewModel.ActiveLaneCharId is Guid lockedPicker)
-            {
-                ViewModel.TtsStatus = $"「{ViewModel.ActiveLaneName}」轨道已锁定 · 点击标尺 / 场景带 / 事件轨道可解除";
-                return;
-            }
             var picked = new HashSet<Guid>();
             var search = new TextBox
             {
@@ -3576,21 +3903,20 @@ namespace Novel.Views
             _playheadTime = Math.Clamp(fromSeconds, 0, TrackSeconds);
             UpdatePlayhead();
 
-            // 音色：旁白轨 / 旁白类型片段 → 晓伊；角色片段 → 人物分配的音色
+            // 音色：旁白轨 / 旁白类型片段 → 晓伊；角色片段 → 人物分配的音色。
+            // 顺序与轨道虚线对话链、语音导出完全同源（跨泳道按时间顺序）
             var clips = new List<(TrackClip Clip, string Voice)>();
-            foreach (var lane in Track.Lanes)
+            foreach (var node in TrackLayoutService.OrderDialogues(Track)
+                         .Where(n => n.Clip.Start >= fromSeconds - 0.001
+                                     && !string.IsNullOrWhiteSpace(n.Clip.Text)))
             {
-                var character = ViewModel.Characters.FirstOrDefault(c => c.Id == lane.CharId);
-                var laneVoice = lane.Unbound || lane.CharId == Guid.Empty
+                var character = ViewModel.Characters.FirstOrDefault(c => c.Id == node.Lane.CharId);
+                var laneVoice = node.Lane.Unbound || node.Lane.CharId == Guid.Empty
                     ? VoiceCatalog.NarratorVoice
                     : VoiceCatalog.ResolveVoice(character);
-                foreach (var clip in lane.Clips.Where(c => c.Text.Trim().Length > 0 && c.Start >= fromSeconds - 0.001))
-                {
-                    var voice = clip.Type == "旁白" ? VoiceCatalog.NarratorVoice : laneVoice;
-                    clips.Add((clip, voice));
-                }
+                var voice = node.Clip.Type == "旁白" ? VoiceCatalog.NarratorVoice : laneVoice;
+                clips.Add((node.Clip, voice));
             }
-            clips.Sort((a, b) => a.Clip.Start.CompareTo(b.Clip.Start));
             if (clips.Count == 0)
             {
                 ViewModel.TtsStatus = fromSeconds <= 0
@@ -3608,6 +3934,8 @@ namespace Novel.Views
                     _ttsMap[segments[i]] = (clips[i].Clip, box);
                 }
             }
+            // 先启动特效再播放：避免 TTS 同步触发首段事件时激活状态被重置
+            StartChainFx();
             TtsService.Instance.Play(segments);
             UpdatePlayButton();
         }
@@ -3625,11 +3953,6 @@ namespace Novel.Views
             }
             var character = ViewModel.Characters.FirstOrDefault(c => c.Id == characterId);
             if (character is null) return;
-            if (ViewModel.ActiveLaneCharId is Guid locked && locked != characterId)
-            {
-                ViewModel.TtsStatus = $"「{ViewModel.ActiveLaneName}」轨道已锁定 · 只能加入该人物";
-                return;
-            }
             var lane = Track.Lanes.FirstOrDefault(l => !l.Unbound && l.CharId == character.Id);
             if (lane is null)
             {
@@ -3684,6 +4007,8 @@ namespace Novel.Views
                 // 用户手动拖动播放头 / 已停止朗读时不覆盖
                 if (_playheadDragging || !TtsService.Instance.IsActive) return;
                 if (!_ttsMap.TryGetValue(segment, out var entry)) return;
+                _chainActiveClip = entry.Clip;
+                _chainRatio = ratio;
                 _playheadTime = Math.Clamp(entry.Clip.Start + ratio * entry.Clip.Dur, 0, TrackSeconds);
                 UpdatePlayhead();
                 EnsurePlayheadVisible();
@@ -3717,6 +4042,8 @@ namespace Novel.Views
                 _activeClipBox = entry.Box;
                 entry.Box.BorderBrush = new SolidColorBrush(Color.FromArgb(255, 231, 76, 60));
                 entry.Box.BorderThickness = new Thickness(2.5);
+                _chainActiveClip = entry.Clip;
+                _chainRatio = 0;
                 _playheadTime = Math.Clamp(entry.Clip.Start, 0, TrackSeconds);
                 UpdatePlayhead();
                 EnsurePlayheadVisible();
@@ -3729,6 +4056,7 @@ namespace Novel.Views
             App.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
             {
                 ClearClipHighlight();
+                StopChainFx();
                 UpdatePlayButton();
             });
         }

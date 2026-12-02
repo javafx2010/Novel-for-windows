@@ -65,7 +65,8 @@
                 Click="OnPlayTrackTts"
                 Content="▶ 播放"
                 Foreground="{ThemeResource WenshuAccentBrush}"
-                Style="{StaticResource TrackToolBtn}" />
+                Style="{StaticResource TrackToolBtn}"
+                ToolTipService.ToolTip="按对话链顺序配音：虚线曲线依次点亮，流光沿曲线跟随朗读进度" />
             <Button Click="OnStopTts" Content="■" Style="{StaticResource TrackToolBtn}" />
         </StackPanel>
 

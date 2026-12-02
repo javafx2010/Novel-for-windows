@@ -128,23 +128,21 @@ namespace Novel.Services
             Chapter chapter, NovelProject project, IReadOnlyList<Character> characters)
         {
             var speeches = new List<Speech>();
-            if (chapter.Track?.Lanes is not null)
+            if (chapter.Track is { } chapterTrack)
             {
-                foreach (var lane in chapter.Track.Lanes)
+                // 与轨道上的虚线对话链同源：跨泳道按时间顺序，同起点按泳道原顺序稳定排列
+                foreach (var node in TrackLayoutService.OrderDialogues(chapterTrack))
                 {
+                    var lane = node.Lane;
                     var character = characters.FirstOrDefault(c => c.Id == lane.CharId);
                     var laneVoice = lane.Unbound || lane.CharId == Guid.Empty
                         ? VoiceCatalog.NarratorVoice
                         : VoiceCatalog.ResolveVoice(character);
-                    foreach (var clip in lane.Clips)
-                    {
-                        var text = (clip.Text ?? "").Trim();
-                        if (text.Length == 0) continue;
-                        var voice = clip.Type == "旁白" ? VoiceCatalog.NarratorVoice : laneVoice;
-                        speeches.Add(new Speech(text, voice, clip.Start));
-                    }
+                    var text = (node.Clip.Text ?? "").Trim();
+                    if (text.Length == 0) continue;
+                    var voice = node.Clip.Type == "旁白" ? VoiceCatalog.NarratorVoice : laneVoice;
+                    speeches.Add(new Speech(text, voice, node.Clip.Start));
                 }
-                speeches = speeches.OrderBy(s => s.Start).ToList();
             }
 
             // 轨道没有台词时回退到章节正文，按句切分、旁白音色顺序朗读
@@ -235,9 +233,11 @@ namespace Novel.Services
                 foreach (var speech in plan.Speeches)
                 {
                     var data = speechPcms[speechIndex++];
-                    var start = speech.Start >= 0 ? speech.Start : cursor;
                     var dur = data.Length / (double)SampleRate;
-                    if (speech.Start < 0) cursor = start + dur + SequentialGapSeconds;
+                    // 按链顺序首尾相接：不早于轨道标称起点，也不早于上一段实际结束，
+                    // 即使 TTS 合成时长超过按字数折算的 Dur，也不会与下一段重叠
+                    var start = Math.Max(speech.Start >= 0 ? speech.Start : cursor, cursor);
+                    cursor = start + dur + SequentialGapSeconds;
                     voiceEnd = Math.Max(voiceEnd, start + dur);
                     voices.Add((chapterOffset + (int)(start * SampleRate), data));
                 }

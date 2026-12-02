@@ -374,49 +374,46 @@ namespace Novel
         }
 
         /// <summary>
-        /// 点击已有角色的轨道后，人物池只保留该人物可选：匹配 chip 高亮，其余置灰且禁止拖入；
-        /// 未锁定（点击空白 / 再次点击该轨道 / 切换章节）时全部恢复。
+        /// 点击已有角色的轨道后把该人物 chip 高亮为「当前聚焦」，但不再禁用其他人物：
+        /// 一条轨道只放同一人物的约束改由轨道页按落点处理，拖错了会自动改投到该人物自己的轨道。
+        /// 源头一律可拖，避免出现「整个人物池都拖不进轨道」的死锁。
         /// </summary>
         private void ApplyCharPoolFilter()
         {
             // 模板项 Loaded 可能早于页级命名元素完成初始化
             if (NarrationChip is null || MoreCharsBtn is null
                 || CharPoolTitle is null || CharPoolHint is null) return;
-            var locked = ViewModel.ActiveLaneCharId;
-            var label = ActiveLaneLabel(locked);
+            var focused = ViewModel.ActiveLaneCharId;
+            var label = ActiveLaneLabel(focused);
 
             foreach (var chip in _charChips)
             {
-                var enabled = locked is null || ChipId(chip) == locked.Value;
-                var highlight = locked is not null && enabled;
-                chip.CanDrag = enabled;
-                chip.IsHitTestVisible = enabled;
-                chip.Opacity = enabled ? 1 : 0.32;
+                var highlight = focused is not null && ChipId(chip) == focused.Value;
+                chip.CanDrag = true;
+                chip.IsHitTestVisible = true;
+                chip.Opacity = 1;
                 chip.BorderThickness = new Thickness(highlight ? 2 : 1);
             }
 
-            var narrationEnabled = locked is null || locked == Guid.Empty;
-            NarrationChip.CanDrag = narrationEnabled;
-            NarrationChip.IsHitTestVisible = narrationEnabled;
-            NarrationChip.Opacity = narrationEnabled ? 1 : 0.32;
+            NarrationChip.CanDrag = true;
+            NarrationChip.IsHitTestVisible = true;
+            NarrationChip.Opacity = 1;
             NarrationChip.BorderThickness = new Thickness(
-                locked == Guid.Empty ? 2 : 1);
+                focused == Guid.Empty ? 2 : 1);
 
-            // 本章出场人物卡也可拖入轨道：锁定后只保留资料查看，不再允许拖入
             foreach (var card in _charCards)
             {
-                var enabled = locked is null || ChipId(card) == locked.Value;
-                card.CanDrag = enabled;
-                card.Opacity = enabled ? 1 : 0.55;
+                card.CanDrag = true;
+                card.Opacity = 1;
             }
 
-            MoreCharsBtn.IsEnabled = locked is null;
-            CharPoolTitle.Text = locked is null
+            MoreCharsBtn.IsEnabled = true;
+            CharPoolTitle.Text = focused is null
                 ? "人物池（拖入轨道）"
-                : $"人物池 · 仅「{label}」可选";
-            CharPoolHint.Text = locked is null
+                : $"人物池 · 当前聚焦「{label}」";
+            CharPoolHint.Text = focused is null
                 ? "按住人物拖到中央轨道区域即可生成对话片段"
-                : $"「{label}」轨道已锁定 · 一条轨道只放同一人物，点击标尺 / 场景带 / 事件轨道可解除";
+                : $"当前聚焦「{label}」轨道 · 其他人物仍可拖入，会自动放到各自的轨道；点击标尺 / 场景带 / 事件轨道可取消聚焦";
         }
 
         private static Guid ChipId(Border chip) => chip.Tag is Guid g ? g : Guid.Empty;
@@ -437,38 +434,15 @@ namespace Novel
             var fe = sender as FrameworkElement;
             var id = fe?.Tag?.ToString()
                 ?? (fe?.DataContext as Character)?.Id.ToString();
-            try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "NovelDragDebug.log"), $"{DateTime.Now:HH:mm:ss.fff} source drag id=[{id}] view={ViewModel.CurrentViewKey}{Environment.NewLine}"); } catch { }
             if (id is null) return;
-            // 源头兜底：即使视觉过滤被绕过，锁定轨道时也不允许拖出其他人物
-            if (!CanDragCharacter(id))
-            {
-                e.Cancel = true;
-                try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "NovelDragDebug.log"), $"{DateTime.Now:HH:mm:ss.fff} source CANCELLED by lane lock{Environment.NewLine}"); } catch { }
-                return;
-            }
+            // 源头一律允许拖出：轨道归属由落点决定，不能因聚焦某条轨道而锁死整个池
             SetCharacterDragData(e, id);
         }
 
         /// <summary>「旁白」拖拽源：Guid.Empty 表示旁白轨。</summary>
         private void OnNarrationDragStarting(object sender, DragStartingEventArgs e)
         {
-            if (!CanDragCharacter(Guid.Empty.ToString()))
-            {
-                e.Cancel = true;
-                return;
-            }
             SetCharacterDragData(e, Guid.Empty.ToString());
-        }
-
-        private bool CanDragCharacter(string idText)
-        {
-            // 轨道锁定只约束「轨道设计」页，关系图等视图的人物拖放不受影响
-            if (ViewModel.CurrentViewKey != "track") return true;
-            var locked = ViewModel.ActiveLaneCharId;
-            if (locked is null) return true;
-            if (Guid.TryParse(idText, out var id) && id == locked.Value) return true;
-            ViewModel.TtsStatus = $"「{ActiveLaneLabel(locked)}」轨道已锁定 · 只能拖入该人物，点击标尺 / 场景带 / 事件轨道可解除";
-            return false;
         }
 
         private static void SetCharacterDragData(DragStartingEventArgs e, string id)
@@ -481,11 +455,6 @@ namespace Novel
         /// <summary>「··· 更多」：打开人物选择器（轨道页承载，按播放头位置加入）。</summary>
         private void OnMoreCharacters(object sender, RoutedEventArgs e)
         {
-            if (ViewModel.ActiveLaneCharId is Guid locked)
-            {
-                ViewModel.TtsStatus = $"「{ActiveLaneLabel(locked)}」轨道已锁定 · 点击标尺 / 场景带 / 事件轨道可解除";
-                return;
-            }
             (ViewFrame.Content as Views.TrackPage)?.OpenCharPicker();
         }
 
