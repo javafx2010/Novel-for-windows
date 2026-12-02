@@ -121,6 +121,8 @@ namespace Novel.Views
         private TextBlock? _playheadMarker;
         private CursorGrid? _playheadHit;
         private double _playheadTime = 2;
+        /// <summary>播放头是否由用户手动定位（点标尺 / 拖红线）；朗读进度自动推进时清除。</summary>
+        private bool _playheadUserMoved;
         private double _playheadGrabPointerX;
         private double _playheadGrabTime;
         private uint _playheadPointerId;
@@ -182,6 +184,8 @@ namespace Novel.Views
         private double _chainFxPhase;
         private TrackClip? _chainActiveClip;
         private double _chainRatio;
+        /// <summary>重新起播时 TtsService.Play 会先 Stop 一次，抑制这次 Stopped 导致的特效中断。</summary>
+        private bool _suppressNextStopFx;
 
         // 轨道头排序拖动中：整行以 RenderTransform 浮动，连线端点需同步加这个 Y 偏移
         private TrackLane? _floatingLane;
@@ -894,6 +898,7 @@ namespace Novel.Views
             var point = e.GetCurrentPoint(canvas);
             if (!point.Properties.IsLeftButtonPressed) return; // 右键交给画布右键菜单，不移动播放头
             _playheadTime = ClampTime(point.Position.X / Pps);
+            _playheadUserMoved = true;
             UpdatePlayhead();
             canvas.CapturePointer(e.Pointer);
         }
@@ -905,12 +910,14 @@ namespace Novel.Views
             if (!point.Properties.IsLeftButtonPressed) return;
             // 拖动过程连续跟手，松手时才吸附到 0.5 秒刻度
             _playheadTime = Math.Clamp(point.Position.X / Pps, 0, TrackSeconds);
+            _playheadUserMoved = true;
             UpdatePlayhead();
         }
 
         private void OnRulerReleased(object sender, PointerRoutedEventArgs e)
         {
             _playheadTime = ClampTime(_playheadTime);
+            _playheadUserMoved = true;
             UpdatePlayhead();
             ReleasePointer(sender, e);
         }
@@ -1072,6 +1079,7 @@ namespace Novel.Views
                      + (TrackScroll.HorizontalOffset - _playheadGrabOffset);
             // 拖动过程不吸附，保证播放头实时跟随鼠标；松手时再对齐刻度
             _playheadTime = Math.Clamp(_playheadGrabTime + dx / Pps, 0, TrackSeconds);
+            _playheadUserMoved = true;
             UpdatePlayhead();
         }
 
@@ -1100,6 +1108,7 @@ namespace Novel.Views
             _playheadDragging = false;
             _playheadScrollTimer?.Stop();
             _playheadTime = ClampTime(_playheadTime); // 松手吸附到 0.5 秒刻度
+            _playheadUserMoved = true;
             UpdatePlayhead();
             ReleasePointer(sender, e);
             e.Handled = true;
@@ -3889,25 +3898,50 @@ namespace Novel.Views
             // 播放中再次点击 = 暂停 / 继续
             if (TtsService.Instance.IsActive)
             {
+                // 暂停期间用户把红线拖到了别处：MediaPlayer 只能续播原音频，无法按轨道时间 seek，
+                // 因此从红线位置重建朗读队列，保证「继续」确实从当前位置开始
+                if (TtsService.Instance.IsPaused && _playheadUserMoved)
+                {
+                    PlayTrackFrom(_playheadTime);
+                    return;
+                }
                 TtsService.Instance.PauseOrResume();
                 UpdatePlayButton();
                 return;
             }
-            PlayTrackFrom(0);
+            PlayTrackFrom(ResumeStartTime());
         }
 
-        /// <summary>从指定时间起按顺序朗读全轨（右键「从此处播放」复用）。</summary>
+        /// <summary>
+        /// 主播放按钮的起点：用户手动定位过红线就从该处起播，否则从头播放；
+        /// 红线之后已没有台词时回退到开头，避免点「播放」毫无反应。
+        /// </summary>
+        private double ResumeStartTime()
+        {
+            if (!_playheadUserMoved) return 0;
+            var from = _playheadTime;
+            var hasSpeechAfter = TrackLayoutService.OrderDialogues(Track)
+                .Any(n => !string.IsNullOrWhiteSpace(n.Clip.Text)
+                          && n.Clip.Start + n.Clip.Dur > from - 0.001);
+            return hasSpeechAfter ? from : 0;
+        }
+
+        /// <summary>从指定时间起按顺序朗读全轨（主播放按钮 / 「继续」/ 右键「从此处播放」复用）。</summary>
         public void PlayTrackFrom(double fromSeconds)
         {
             // 「从此处播放」立即定位，之后播放头随朗读进度连续滑动
-            _playheadTime = Math.Clamp(fromSeconds, 0, TrackSeconds);
+            fromSeconds = Math.Clamp(fromSeconds, 0, TrackSeconds);
+            _playheadTime = fromSeconds;
+            _playheadUserMoved = false;   // 起播后播放头交由朗读进度接管
             UpdatePlayhead();
 
             // 音色：旁白轨 / 旁白类型片段 → 晓伊；角色片段 → 人物分配的音色。
-            // 顺序与轨道虚线对话链、语音导出完全同源（跨泳道按时间顺序）
+            // 顺序与轨道虚线对话链、语音导出完全同源（跨泳道按时间顺序）。
+            // 用「片段结束时间 > 起点」而非「片段起点 >= 起点」：红线落在某片段内部时
+            // 仍朗读该片段（TTS 无法从句子中间开始，从整句开头念是最接近当前位置的落点）。
             var clips = new List<(TrackClip Clip, string Voice)>();
             foreach (var node in TrackLayoutService.OrderDialogues(Track)
-                         .Where(n => n.Clip.Start >= fromSeconds - 0.001
+                         .Where(n => n.Clip.Start + n.Clip.Dur > fromSeconds - 0.001
                                      && !string.IsNullOrWhiteSpace(n.Clip.Text)))
             {
                 var character = ViewModel.Characters.FirstOrDefault(c => c.Id == node.Lane.CharId);
@@ -3927,6 +3961,7 @@ namespace Novel.Views
             var segments = clips
                 .Select(i => new TtsSegment { Text = i.Clip.Text, Start = 0, End = 0, Voice = i.Voice })
                 .ToList();
+            _ttsMap.Clear();   // 重新起播（含「继续」改投）时丢弃上一段队列的映射
             for (var i = 0; i < segments.Count; i++)
             {
                 if (_clipBoxes.TryGetValue(clips[i].Clip, out var box))
@@ -3934,7 +3969,9 @@ namespace Novel.Views
                     _ttsMap[segments[i]] = (clips[i].Clip, box);
                 }
             }
-            // 先启动特效再播放：避免 TTS 同步触发首段事件时激活状态被重置
+            // Play 内部会先 Stop 一次；重播时这次 Stop 会派发 Stopped，若照常处理会把
+            // 刚启动的流光特效关掉，因此仅在当前已有朗读在跑时抑制这一次 Stop 的特效复位
+            _suppressNextStopFx = TtsService.Instance.IsActive;
             StartChainFx();
             TtsService.Instance.Play(segments);
             UpdatePlayButton();
@@ -4010,6 +4047,7 @@ namespace Novel.Views
                 _chainActiveClip = entry.Clip;
                 _chainRatio = ratio;
                 _playheadTime = Math.Clamp(entry.Clip.Start + ratio * entry.Clip.Dur, 0, TrackSeconds);
+                _playheadUserMoved = false;   // 朗读进度已接管播放头
                 UpdatePlayhead();
                 EnsurePlayheadVisible();
             });
@@ -4038,6 +4076,8 @@ namespace Novel.Views
             App.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
             {
                 if (!_ttsMap.TryGetValue(segment, out var entry)) return;
+                // 重新起播时 Stop 过渡事件可能晚到并关掉特效，首段开始时兜底拉起
+                if (_chainFxTimer?.IsRunning != true) StartChainFx();
                 ClearClipHighlight();
                 _activeClipBox = entry.Box;
                 entry.Box.BorderBrush = new SolidColorBrush(Color.FromArgb(255, 231, 76, 60));
@@ -4045,6 +4085,7 @@ namespace Novel.Views
                 _chainActiveClip = entry.Clip;
                 _chainRatio = 0;
                 _playheadTime = Math.Clamp(entry.Clip.Start, 0, TrackSeconds);
+                _playheadUserMoved = false;   // 朗读进度已接管播放头
                 UpdatePlayhead();
                 EnsurePlayheadVisible();
                 UpdatePlayButton();
@@ -4056,7 +4097,17 @@ namespace Novel.Views
             App.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
             {
                 ClearClipHighlight();
-                StopChainFx();
+                // 仅在「Play 内部先 Stop 又立刻重启」时跳过特效复位；
+                // 附加 IsActive 校验，防止残留标志让真正的停止漏关特效
+                if (_suppressNextStopFx && TtsService.Instance.IsActive)
+                {
+                    _suppressNextStopFx = false;
+                }
+                else
+                {
+                    _suppressNextStopFx = false;
+                    StopChainFx();
+                }
                 UpdatePlayButton();
             });
         }
