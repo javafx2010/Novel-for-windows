@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Windows.Media.Core;
 using Windows.Media.Playback;
 
@@ -105,6 +106,15 @@ namespace Novel.Services
         private MediaPlayer? _player;
         private static readonly string WorkDir = Path.Combine(Path.GetTempPath(), "MoJiangBGM");
 
+        // 试听实时调制：目标音量 / 淡入状态
+        private double _targetVolume = 0.5;
+        private bool _fading;
+        private long _fadeStart;
+        private DispatcherQueueTimer? _fadeTimer;
+
+        // 波形图点击定位：媒体尚未打开时先记下，MediaOpened 后再应用
+        private TimeSpan? _pendingSeek;
+
         /// <summary>播放某场景的 BGM；再次调用同一场景则停止（开关语义）。</summary>
         public void Toggle(Models.Scene scene)
         {
@@ -120,10 +130,10 @@ namespace Novel.Services
                 Started?.Invoke($"「{scene.Name}」未配置 BGM");
                 return;
             }
-            Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop);
+            Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop, scene.BgmFade);
         }
 
-        public void Play(BgmTrack track, string name, double volume, bool loop)
+        public void Play(BgmTrack track, string name, double volume, bool loop, bool fade = false)
         {
             Stop();
             try
@@ -131,17 +141,24 @@ namespace Novel.Services
                 Directory.CreateDirectory(WorkDir);
                 var file = Path.Combine(WorkDir, $"bgm_{track.Id}.wav");
                 SynthToFile(track, file);
-                _player ??= new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.Media };
+                if (_player is null)
+                {
+                    _player = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.Media };
+                    _player.MediaOpened += OnPlayerOpened;
+                }
                 _player.IsLoopingEnabled = loop;
-                _player.Volume = Math.Clamp(volume, 0, 1);
+                _targetVolume = Math.Clamp(volume, 0, 1);
+                _player.Volume = fade ? 0 : _targetVolume;
                 _player.Source = MediaSource.CreateFromUri(new Uri(file));
                 _player.Play();
                 IsPlaying = true;
                 CurrentName = name;
                 Started?.Invoke(name);
+                if (fade) StartFadeIn();
             }
             catch
             {
+                _pendingSeek = null;
                 IsPlaying = false;
                 CurrentName = "";
                 Started?.Invoke("BGM 合成失败");
@@ -150,6 +167,9 @@ namespace Novel.Services
 
         public void Stop()
         {
+            _fadeTimer?.Stop();
+            _fading = false;
+            _pendingSeek = null;
             if (_player is not null)
             {
                 _player.Pause();
@@ -160,10 +180,115 @@ namespace Novel.Services
             CurrentName = "";
         }
 
+        /// <summary>当前播放位置（供波形图进度显示）。</summary>
+        public TimeSpan Position
+        {
+            get
+            {
+                try { return _player?.PlaybackSession?.Position ?? TimeSpan.Zero; }
+                catch { return TimeSpan.Zero; }
+            }
+        }
+
+        /// <summary>点击波形定位；媒体尚未打开时先记下，MediaOpened 后再应用。</summary>
+        public void Seek(TimeSpan position)
+        {
+            if (IsPlaying && _player?.PlaybackSession is { } session)
+            {
+                try { session.Position = position; return; } catch { }
+            }
+            _pendingSeek = position;
+        }
+
+        private void OnPlayerOpened(MediaPlayer sender, object args)
+        {
+            if (_pendingSeek is not { } at) return;
+            _pendingSeek = null;
+            try { sender.PlaybackSession.Position = at; } catch { }
+        }
+
+        /// <summary>控制台音量实时调节：淡入过程中只改目标值，不打断渐变。</summary>
+        public void SetVolume(double volume)
+        {
+            _targetVolume = Math.Clamp(volume, 0, 1);
+            if (!_fading && IsPlaying && _player is not null) _player.Volume = _targetVolume;
+        }
+
+        /// <summary>控制台循环开关实时生效。</summary>
+        public void SetLoop(bool loop)
+        {
+            if (_player is not null) _player.IsLoopingEnabled = loop;
+        }
+
+        /// <summary>淡入：约 0.9 秒把音量从 0 缓入到目标值（导出混音另有 BgmFade 处理）。</summary>
+        private void StartFadeIn()
+        {
+            _fadeTimer?.Stop();
+            if (Novel.App.DispatcherQueue is not { } dq || _player is null)
+            {
+                if (_player is not null) _player.Volume = _targetVolume;
+                return;
+            }
+            _fadeStart = Environment.TickCount64;
+            _fading = true;
+            _fadeTimer ??= CreateFadeTimer(dq);
+            _fadeTimer.Start();
+        }
+
+        private DispatcherQueueTimer CreateFadeTimer(DispatcherQueue dq)
+        {
+            var timer = dq.CreateTimer();
+            timer.Interval = TimeSpan.FromMilliseconds(50);
+            timer.Tick += (_, _) =>
+            {
+                if (!IsPlaying || !_fading || _player is null)
+                {
+                    _fading = false;
+                    timer.Stop();
+                    return;
+                }
+                var t = (Environment.TickCount64 - _fadeStart) / 900.0;
+                if (t >= 1)
+                {
+                    _player.Volume = _targetVolume;
+                    _fading = false;
+                    timer.Stop();
+                    return;
+                }
+                _player.Volume = _targetVolume * t * t;
+            };
+            return timer;
+        }
+
         // ———————————————————— 合成 ————————————————————
 
         /// <summary>BGM 与语音导出共用的采样率。</summary>
         public const int SampleRate = 44100;
+
+        /// <summary>循环段总时长（秒）：与 RenderPcm 的「和弦数 × 4 拍」结构一致。</summary>
+        public static double LoopSeconds(BgmTrack track) => track.Beat * track.Chords.Length * 4;
+
+        /// <summary>按桶统计循环段的峰值包络（0–1），供控制台波形图绘制。</summary>
+        public static double[] RenderWaveform(BgmTrack track, int buckets = 120)
+        {
+            var pcm = RenderPcm(track);
+            var wave = new double[buckets];
+            var peak = 0.0;
+            for (var b = 0; b < buckets; b++)
+            {
+                var from = b * pcm.Length / buckets;
+                var to = (b + 1) * pcm.Length / buckets;
+                var max = 0;
+                for (var i = from; i < to; i++) max = Math.Max(max, Math.Abs((int)pcm[i]));
+                wave[b] = max / 32768.0;
+                peak = Math.Max(peak, wave[b]);
+            }
+            // 归一化并抬升弱拍，使不同曲目的包络形状都能看清
+            if (peak > 0.001)
+                for (var b = 0; b < buckets; b++)
+                    wave[b] = Math.Pow(wave[b] / peak, 0.75);
+            return wave;
+        }
 
         /// <summary>
         /// 合成一段 16 拍循环 PCM（44.1kHz / mono / 16bit）：

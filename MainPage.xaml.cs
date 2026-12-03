@@ -185,63 +185,12 @@ namespace Novel
             e.Handled = true;
         }
 
-        private void OnCharCardTapped(object sender, TappedRoutedEventArgs e)
-        {
-            if ((sender as FrameworkElement)?.DataContext is Character c) UiShell.Design(c);
-        }
-
-        private void OnCharCardRightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            if (sender is not FrameworkElement fe || fe.DataContext is not Character c) return;
-            ContextMenuService.Show(fe, e.GetPosition(fe), c.Name,
-                ContextMenuService.CharacterItems(c));
-            e.Handled = true;
-        }
-
         private void OnCharChipRightTapped(object sender, RightTappedRoutedEventArgs e)
         {
             if (sender is not FrameworkElement fe || fe.DataContext is not Character c) return;
             ContextMenuService.Show(fe, e.GetPosition(fe), c.Name,
                 ContextMenuService.CharacterItems(c));
             e.Handled = true;
-        }
-
-        private void OnEventCardTapped(object sender, TappedRoutedEventArgs e)
-        {
-            if ((sender as FrameworkElement)?.DataContext is TimelineEvent evt) UiShell.Design(evt);
-        }
-
-        private void OnEventCardRightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            if (sender is not FrameworkElement fe || fe.DataContext is not TimelineEvent evt) return;
-            ContextMenuService.Show(fe, e.GetPosition(fe), evt.DisplayTitle,
-                ContextMenuService.EventItems(evt));
-            e.Handled = true;
-        }
-
-        private void OnSceneCardTapped(object sender, TappedRoutedEventArgs e)
-        {
-            // 卡片内的「▶ BGM」按钮不应触发设计抽屉
-            if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
-            if ((sender as FrameworkElement)?.DataContext is Scene scene) UiShell.Design(scene);
-        }
-
-        private void OnSceneCardRightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            if (sender is not FrameworkElement fe || fe.DataContext is not Scene scene) return;
-            ContextMenuService.Show(fe, e.GetPosition(fe), scene.Name,
-                ContextMenuService.SceneItems(scene));
-            e.Handled = true;
-        }
-
-        private static bool IsInsideButton(DependencyObject? source)
-        {
-            while (source is not null)
-            {
-                if (source is Button) return true;
-                source = VisualTreeHelper.GetParent(source);
-            }
-            return false;
         }
 
         // ———— 章节树空白行：双击行内编辑，输入标题后自动新建章节 ————
@@ -349,7 +298,6 @@ namespace Novel
         // ———— 人物池：按当前锁定轨道过滤 ————
 
         private readonly List<Border> _charChips = new();
-        private readonly List<Border> _charCards = new();
 
         private void OnCharChipLoaded(object sender, RoutedEventArgs e)
         {
@@ -360,17 +308,6 @@ namespace Novel
         private void OnCharChipUnloaded(object sender, RoutedEventArgs e)
         {
             if (sender is Border b) _charChips.Remove(b);
-        }
-
-        private void OnCharCardLoaded(object sender, RoutedEventArgs e)
-        {
-            if (sender is Border b && !_charCards.Contains(b)) _charCards.Add(b);
-            ApplyCharPoolFilter();
-        }
-
-        private void OnCharCardUnloaded(object sender, RoutedEventArgs e)
-        {
-            if (sender is Border b) _charCards.Remove(b);
         }
 
         /// <summary>
@@ -400,12 +337,6 @@ namespace Novel
             NarrationChip.Opacity = 1;
             NarrationChip.BorderThickness = new Thickness(
                 focused == Guid.Empty ? 2 : 1);
-
-            foreach (var card in _charCards)
-            {
-                card.CanDrag = true;
-                card.Opacity = 1;
-            }
 
             MoreCharsBtn.IsEnabled = true;
             CharPoolTitle.Text = focused is null
@@ -456,12 +387,6 @@ namespace Novel
         private void OnMoreCharacters(object sender, RoutedEventArgs e)
         {
             (ViewFrame.Content as Views.TrackPage)?.OpenCharPicker();
-        }
-
-        private void OnSceneBgmClick(object sender, RoutedEventArgs e)
-        {
-            if ((sender as FrameworkElement)?.DataContext is Scene scene)
-                ViewModel.TrySceneBgmCommand.Execute(scene);
         }
 
         // ———— 菜单栏命令（轨道设计上下文） ————

@@ -309,7 +309,7 @@ namespace Novel.ViewModels
             return e.EffectiveChapterIds.Any(ids.Contains);
         }
 
-        // ———— 右侧栏：本章出场人物 / 本章关联事件 ————
+        // ———— 本章数据：出场人物 / 关联事件 / 场景（供轨道页与 BGM 控制台使用）————
 
         /// <summary>
         /// 仅当前章节出场的角色。

@@ -33,6 +33,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- 顶部：右侧工具条（书名 / 卷 / 章由窗口标题栏显示） -->
@@ -48,18 +49,6 @@
                 Foreground="{ThemeResource WenshuAccentBrush}"
                 Style="{StaticResource TrackToolBtn}"
                 ToolTipService.ToolTip="{x:Bind ViewModel.AudioExportButtonTip, Mode=OneWay}" />
-            <ToggleButton
-                x:Name="PanModeBtn"
-                Checked="OnPanModeChanged"
-                Unchecked="OnPanModeChanged"
-                Content="✋ 抓手"
-                MinHeight="28"
-                MinWidth="0"
-                Padding="9,4"
-                FontSize="11.5"
-                CornerRadius="2"
-                FontFamily="{StaticResource WenshuUiFont}"
-                ToolTipService.ToolTip="切换操作模式：开启后，在下方轨道空白处按住鼠标可左右拖动时间轴" />
             <Button
                 x:Name="PlayBtn"
                 Click="OnPlayTrackTts"
@@ -94,6 +83,185 @@
                     RightTapped="OnTrackGridRightTapped"
                     Tapped="OnTrackGridTapped" />
             </ScrollViewer>
+        </Border>
+
+        <!-- 底部：背景音乐调制控制台（选场景 → 调曲目 / 音量 / 循环 / 淡入 → 试听；参数写回场景并用于语音导出混音） -->
+        <Border
+            Grid.Row="2"
+            Height="240"
+            Padding="12,9"
+            Background="{ThemeResource WenshuCardBrush}"
+            BorderBrush="{ThemeResource WenshuStrokeBrush}"
+            BorderThickness="1"
+            CornerRadius="2">
+            <Grid RowSpacing="7">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock
+                        Text="♫"
+                        FontSize="15"
+                        Foreground="{ThemeResource WenshuAccentBrush}"
+                        VerticalAlignment="Center" />
+                    <TextBlock
+                        Text="背景音乐调制控制台"
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        FontFamily="{StaticResource WenshuUiFont}"
+                        Foreground="{ThemeResource WenshuInkBrush}"
+                        VerticalAlignment="Center" />
+                    <TextBlock
+                        Text="场景"
+                        Margin="4,0,0,0"
+                        FontSize="11"
+                        FontFamily="{StaticResource WenshuUiFont}"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        VerticalAlignment="Center" />
+                    <ComboBox
+                        x:Name="BgmSceneCombo"
+                        Width="150"
+                        MinHeight="28"
+                        FontSize="11.5"
+                        DisplayMemberPath="Name"
+                        SelectionChanged="OnBgmSceneChanged" />
+                    <TextBlock
+                        Text="曲目"
+                        FontSize="11"
+                        FontFamily="{StaticResource WenshuUiFont}"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        VerticalAlignment="Center" />
+                    <ComboBox
+                        x:Name="BgmTrackCombo"
+                        Width="165"
+                        MinHeight="28"
+                        FontSize="11.5"
+                        DisplayMemberPath="Name"
+                        SelectionChanged="OnBgmTrackChanged" />
+                    <Button
+                        x:Name="BgmPlayBtn"
+                        Click="OnBgmConsolePlay"
+                        Content="▶ 试听"
+                        Foreground="{ThemeResource WenshuAccentBrush}"
+                        Style="{StaticResource TrackToolBtn}" />
+                    <Button
+                        x:Name="BgmStopBtn"
+                        Click="OnBgmConsoleStop"
+                        Content="■ 停止"
+                        Style="{StaticResource TrackToolBtn}" />
+                    <TextBlock
+                        x:Name="BgmHintText"
+                        Text="本章暂无场景 · 在场景带右键添加"
+                        FontSize="11"
+                        FontFamily="{StaticResource WenshuUiFont}"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed" />
+                </StackPanel>
+
+                <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                    <TextBlock
+                        Text="音量"
+                        FontSize="11"
+                        FontFamily="{StaticResource WenshuUiFont}"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        VerticalAlignment="Center" />
+                    <Slider
+                        x:Name="BgmVolumeSlider"
+                        Width="130"
+                        MinWidth="80"
+                        Minimum="0"
+                        Maximum="100"
+                        StepFrequency="1"
+                        VerticalAlignment="Center"
+                        ValueChanged="OnBgmVolumeChanged" />
+                    <TextBlock
+                        x:Name="BgmVolumeText"
+                        Width="34"
+                        Text="50%"
+                        FontSize="11"
+                        FontFamily="{StaticResource WenshuUiFont}"
+                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                        VerticalAlignment="Center" />
+                    <CheckBox
+                        x:Name="BgmLoopBox"
+                        Content="循环"
+                        MinWidth="0"
+                        Padding="6,2"
+                        FontSize="11.5"
+                        Checked="OnBgmOptionChanged"
+                        Unchecked="OnBgmOptionChanged" />
+                    <CheckBox
+                        x:Name="BgmFadeBox"
+                        Content="淡入"
+                        MinWidth="0"
+                        Padding="6,2"
+                        FontSize="11.5"
+                        Checked="OnBgmOptionChanged"
+                        Unchecked="OnBgmOptionChanged" />
+                    <TextBlock
+                        x:Name="BgmStateText"
+                        Text="♪ 未播放"
+                        FontSize="11"
+                        FontFamily="{StaticResource WenshuUiFont}"
+                        Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                        VerticalAlignment="Center"
+                        TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <!-- 波形图：按合成 PCM 峰值绘制；播放时已播放段高亮、播放头推进，点击可定位试听 -->
+                <Grid Grid.Row="2">
+                    <Border
+                        x:Name="BgmWaveBox"
+                        Background="{ThemeResource WenshuPaneBrush}"
+                        BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                        BorderThickness="1"
+                        CornerRadius="2"
+                        Tapped="OnBgmWaveTapped">
+                        <Grid>
+                            <Rectangle
+                                Height="1"
+                                Fill="{ThemeResource WenshuStrokeBrush}"
+                                Opacity="0.6"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False" />
+                            <Canvas
+                                x:Name="BgmWaveCanvas"
+                                IsHitTestVisible="False"
+                                SizeChanged="OnBgmWaveSizeChanged" />
+                            <Canvas x:Name="BgmWavePlayed" IsHitTestVisible="False" />
+                            <Canvas x:Name="BgmWaveHeadLayer" IsHitTestVisible="False">
+                                <Rectangle
+                                    x:Name="BgmWaveHead"
+                                    Width="2"
+                                    Fill="{ThemeResource WenshuAccentBrush}"
+                                    Visibility="Collapsed" />
+                            </Canvas>
+                            <TextBlock
+                                x:Name="BgmWaveHint"
+                                Text="选择曲目后显示波形 · 点击波形可从该处试听"
+                                FontSize="11"
+                                FontFamily="{StaticResource WenshuUiFont}"
+                                Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed" />
+                        </Grid>
+                    </Border>
+                    <TextBlock
+                        x:Name="BgmTimeText"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,8,3"
+                        FontSize="10.5"
+                        FontFamily="{StaticResource WenshuUiFont}"
+                        Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                        IsHitTestVisible="False" />
+                </Grid>
+            </Grid>
         </Border>
     </Grid>
 </Page>

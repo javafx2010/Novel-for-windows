@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,7 +20,7 @@ namespace Novel.Views
     /// 标尺 / 场景带 / 人物泳道 / 下方统一事件轨道（事件标注平铺，从框上触点牵线关联对话）/ 播放头三态播放。
     /// 事件线索：按住事件框上缘触点拖到对话片段建立 / 断开连接；未手动连线时按关联角色自动推导。
     /// 片段点击选中、拖动移动、右缘拉伸、双击编辑台词；
-    /// 右栏人物池与本章出场卡可拖入（空轨道自动绑定）；「··· 更多」人物选择器按播放头加入。
+    /// 右栏人物池可拖入（空轨道自动绑定）；「··· 更多」人物选择器按播放头加入。
     /// </summary>
     public sealed partial class TrackPage : Page
     {
@@ -31,7 +32,14 @@ namespace Novel.Views
         private const double LaneHeight = 54;
         private const double EventClipTop = 7;
         private const double EventClipHeight = LaneHeight - 14;
-        private const double LaneAddHeight = 110;
+        /// <summary>事件轨道固定高度下限：与下方「空白抓手区」分割，不再弹性铺满。</summary>
+        private const double EventTrackFixedHeight = 72;
+
+        /// <summary>空白抓手区最小高度，保证小窗口下仍留有一块可拖动区域。</summary>
+        private const double PanAreaMinHeight = 96;
+
+        /// <summary>空白抓手区标记：该区域的点击不参与轨道聚焦等编辑态交互。</summary>
+        private const string PanAreaTag = "pan-area";
 
         /// <summary>「插入时间段」每次新增的空白时长（秒），与场景 10 秒一格对齐。</summary>
         private const double InsertGapSeconds = 10;
@@ -171,6 +179,9 @@ namespace Novel.Views
         private CursorGrid? _activeClipBox;
 
         private double _fixedRowsHeight;
+
+        /// <summary>画布最小总高：固定行 + 事件轨道 + 空白抓手区。</summary>
+        private double _boardMinHeight;
         private Canvas? _overlay;
         private Canvas? _links;
         private Canvas? _linkDraft;
@@ -207,13 +218,23 @@ namespace Novel.Views
             public Windows.Foundation.Point P0, P1, P2, P3;
         }
 
-        // 抓手（平移）模式：顶部切换按钮开启后，画布空白处按住左右拖动时间轴
-        private bool _panMode;
-        private CursorGrid? _panLayer;
+        // 画布空白处直接按住拖动即可平移（不再需要模式按钮）；Shift + 拖动仍为框选时间段
         private bool _panning;
         private uint _panPointerId;
         private double _panStartX;
+        private double _panStartY;
         private double _panStartOffset;
+        private double _panStartOffsetY;
+
+        // 背景音乐调制控制台
+        private bool _bgmSyncing;
+        private readonly List<BgmChoice> _bgmChoices = new();
+
+        // 波形图：峰值包络 / 已播放段裁剪 / 播放进度刷新
+        private const int WaveBuckets = 120;
+        private double[] _bgmWave = Array.Empty<double>();
+        private readonly RectangleGeometry _bgmWaveClip = new();
+        private DispatcherQueueTimer? _bgmWaveTimer;
 
         // 事件线索手动牵线：拖拽源标注、指针、起点与当前悬停的对话片段
         private TrackMark? _linkSource;
@@ -239,6 +260,7 @@ namespace Novel.Views
             TrackGrid.AllowDrop = true;
             TrackGrid.DragOver += OnBoardDragOver;
             TrackGrid.Drop += OnBoardDrop;
+            InitBgmConsole();
         }
 
         private void OnBoardSizeChanged(object sender, SizeChangedEventArgs e)
@@ -252,7 +274,7 @@ namespace Novel.Views
             if (TrackGrid.RowDefinitions.Count == 0) return;
             var viewport = TrackScroll.ViewportHeight;
             if (viewport <= 0) return;
-            var target = Math.Max(_fixedRowsHeight + LaneAddHeight, viewport);
+            var target = Math.Max(_boardMinHeight, viewport);
             if (Math.Abs(TrackGrid.Height - target) < 4) return;
             TrackGrid.Height = target;
             if (_overlay is not null) _overlay.Height = target;
@@ -261,7 +283,6 @@ namespace Novel.Views
             if (_dialogueChain is not null) _dialogueChain.Height = target;
             if (_playhead is not null) _playhead.Height = target;
             if (_playheadHit is not null) _playheadHit.Height = target;
-            if (_panLayer is not null) _panLayer.Height = target;
         }
 
         /// <summary>时间轴比视口窄时画布列也要铺满视口，避免右侧一大片空白（如只有几秒的章节）。</summary>
@@ -299,6 +320,7 @@ namespace Novel.Views
             BgmService.Instance.Stop();
             _playheadScrollTimer?.Stop();
             _chainFxTimer?.Stop();
+            _bgmWaveTimer?.Stop();
             _playheadDragging = false;
             ClearClipHighlight();
             ViewModel.PropertyChanged -= OnExportStateChanged;
@@ -378,13 +400,12 @@ namespace Novel.Views
             await dialog.ShowAsync();
         }
 
-        /// <summary>只锁定本次导出覆盖的章节：轨道画布不可点选 / 拖动，播放与抓手禁用；滚动条仍可查看。</summary>
+        /// <summary>只锁定本次导出覆盖的章节：轨道画布不可点选 / 拖动，播放禁用；滚动条仍可查看。</summary>
         private void ApplyExportLock()
         {
             var locked = ViewModel.IsChapterExportLocked;
             TrackGrid.IsHitTestVisible = !locked;
             PlayBtn.IsEnabled = !locked;
-            PanModeBtn.IsEnabled = !locked;
         }
 
         /// <summary>切换章节后由外部调用（当前页缓存时不会重新导航）。</summary>
@@ -397,6 +418,7 @@ namespace Novel.Views
             if (chapter is not null)
                 EnsureSpareLane(ViewModel.EnsureChapterTrack(chapter));
             BuildTrack();
+            RefreshBgmConsoleScenes();
         }
 
         private ChapterTrack Track
@@ -491,7 +513,6 @@ namespace Novel.Views
             _playheadMarker = null;
             _playheadHit = null;
             _playheadDragging = false;
-            _panLayer = null;
             _panning = false;
             _laneHeads.Clear();
             _laneCells.Clear();
@@ -526,13 +547,13 @@ namespace Novel.Views
             {
                 TrackGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(h) });
             }
-            // 下方整块统一为一条「事件轨道」：弹性铺满剩余视口
-            TrackGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
             _fixedRowsHeight = rows.Sum();
-            var totalHeight = _fixedRowsHeight + LaneAddHeight;
-            TrackGrid.Height = Math.Max(totalHeight, TrackScroll.ViewportHeight);
-            var eventTrackHeight = TrackGrid.Height - _fixedRowsHeight;
+            var eventTrackHeight = EventTrackHeightFor(validEvents);
+            // 事件轨道固定高度；其下独立一条弹性「空白抓手区」，两者明确分割
+            TrackGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(eventTrackHeight) });
+            TrackGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            _boardMinHeight = _fixedRowsHeight + eventTrackHeight + PanAreaMinHeight;
+            TrackGrid.Height = Math.Max(_boardMinHeight, TrackScroll.ViewportHeight);
 
             var row = 0;
 
@@ -572,20 +593,22 @@ namespace Novel.Views
                 row++;
             }
 
-            // 4 · 事件轨道（下方整块统一为这一条轨道，所有事件标注平铺其中）
+            // 4 · 事件轨道（固定高度，事件标注平铺其中）
             AddHeaderCell(row, BuildEventTrackHead(validEvents.Count),
                 Res("WenshuAccentSoftBrush"), new Thickness(0, 1, 1, 1), Res("WenshuAccentBrush"));
             BuildEventTrackLane(row, validEvents, eventTrackHeight);
             row++;
 
+            // 5 · 空白抓手区：与事件轨道明确分割，仅此区域鼠标呈手型、按住可拖动画布
+            BuildPanArea(row);
+            row++;
+
             // 场景分割线 + 播放头（覆盖画布列）
-            BuildOverlay(rows.Count + 1, TrackGrid.Height, validScenes);
+            BuildOverlay(rows.Count + 2, TrackGrid.Height, validScenes);
             // 事件 → 人物片段的虚线关联
             BuildEventLinks(validEvents, track.Lanes);
             // 对话链曲线（上层，播放时带流光特效；不拦截点击）
-            BuildDialogueChain(rows.Count + 1);
-            // 抓手模式命中层（最上层，仅切换为抓手模式时参与命中测试）
-            BuildPanLayer(rows.Count + 1);
+            BuildDialogueChain(rows.Count + 2);
 
             AdjustBoardHeight();
             ApplySelectionVisual();
@@ -983,7 +1006,6 @@ namespace Novel.Views
 
         private void OnTrackGridPointerPressed(object sender, PointerRoutedEventArgs e)
         {
-            if (_panMode) return;
             if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
             if (IsTrackContent(e.OriginalSource as DependencyObject)) return;
             var point = e.GetCurrentPoint(TrackGrid);
@@ -2182,7 +2204,7 @@ namespace Novel.Views
                 e.Handled = true;
                 return;
             }
-            if (_panMode) return; // 抓手模式只用于平移，不改锁定
+            if (IsPanArea(e.OriginalSource as DependencyObject)) return; // 空白抓手区不改轨道聚焦
             if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
             var pos = e.GetPosition(TrackGrid);
             var bandTop = RulerHeight + SceneLaneHeight;
@@ -3165,56 +3187,88 @@ namespace Novel.Views
             }
         }
 
-        // ———— 抓手（平移）模式 ————
+        // ———— 空白抓手区（与事件轨道分割） ————
 
-        /// <summary>顶部「✋ 抓手」按钮：在编辑模式与平移模式之间切换。</summary>
-        private void OnPanModeChanged(object sender, RoutedEventArgs e)
+        /// <summary>按下位置是否落在独立空白抓手区（含左侧头列）。</summary>
+        private static bool IsPanArea(DependencyObject? source)
         {
-            _panMode = PanModeBtn.IsChecked == true;
-            _panning = false;
-            if (_panLayer is not null) _panLayer.IsHitTestVisible = _panMode;
-            PanModeBtn.Content = _panMode ? "✋ 抓手 · 开" : "✋ 抓手";
-            PanModeBtn.Foreground = _panMode
-                ? Res("WenshuAccentBrush")
-                : Res("WenshuInkSecondaryBrush");
-            ViewModel.TtsStatus = _panMode
-                ? "抓手模式：在轨道空白处按住鼠标左右拖动，可平移时间轴"
-                : "已切回编辑模式：可拖动片段、拉伸时长、右键添加场景";
+            while (source is not null)
+            {
+                if (source is FrameworkElement { Tag: string tag } && tag == PanAreaTag) return true;
+                source = VisualTreeHelper.GetParent(source);
+            }
+            return false;
+        }
+
+        /// <summary>事件轨道固定高度：按事件时间重叠层数估算，至少容纳一条事件标注。</summary>
+        private double EventTrackHeightFor(List<TrackMark> marks)
+        {
+            var minDur = MinEventWidth / Pps;
+            var gap = 6 / Math.Max(Pps, 1);
+            var ends = new List<double>();
+            foreach (var mark in marks.OrderBy(m => m.Start))
+            {
+                var start = mark.Start;
+                var end = start + Math.Max(mark.Dur, minDur) + gap;
+                var layer = ends.FindIndex(e => e <= start);
+                if (layer < 0) ends.Add(end);
+                else ends[layer] = end;
+            }
+            var layers = Math.Max(1, ends.Count);
+            return Math.Max(EventTrackFixedHeight, layers * (EventClipHeight + 6) + EventClipTop + 10);
         }
 
         /// <summary>
-        /// 画布列最上层的抓手命中层：编辑模式下完全不参与命中测试，原有交互不受影响；
-        /// 切到抓手模式后铺满整条时间轴，鼠标呈手型，按住左右拖动即平移水平视图。
+        /// 事件轨道下方独立的一整行空白区：顶部分隔线 + 手型光标；
+        /// 只有这里按住鼠标会拖动画布，其余区域保持原有编辑 / 框选交互。
         /// </summary>
-        private void BuildPanLayer(int rowCount)
+        private void BuildPanArea(int row)
         {
-            var layer = new CursorGrid
+            var split = Res("WenshuStrokeStrongBrush");
+
+            var head = new CursorGrid
             {
-                Width = BoardTrackWidth,
-                Height = TrackGrid.Height,
-                Background = new SolidColorBrush(GColors.Transparent),
+                Tag = PanAreaTag,
+                Background = Res("WenshuPaneBrush"),
+                BorderBrush = split,
+                BorderThickness = new Thickness(0, 2, 1, 1),
                 PointerCursor = HandCursor,
-                IsHitTestVisible = _panMode,
-                AllowDrop = true,
-                HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Top,
             };
-            ToolTipService.SetToolTip(layer, "抓手模式：按住左右拖动可平移时间轴");
-            Grid.SetRow(layer, 0);
-            Grid.SetRowSpan(layer, rowCount);
-            Grid.SetColumn(layer, 1);
+            ToolTipService.SetToolTip(head, "空白区域：按住鼠标可拖动画布");
+            Grid.SetRow(head, row);
+            Grid.SetColumn(head, 0);
+            TrackGrid.Children.Add(head);
+            AttachPan(head);
 
-            // 抓手模式下右栏人物池仍可拖入轨道
-            layer.DragOver += OnBoardDragOver;
-            layer.Drop += OnBoardDrop;
+            var area = new CursorGrid
+            {
+                Tag = PanAreaTag,
+                Width = BoardTrackWidth,
+                Background = new SolidColorBrush(GColors.Transparent),
+                BorderBrush = split,
+                BorderThickness = new Thickness(0, 2, 0, 0),
+                PointerCursor = HandCursor,
+                HorizontalAlignment = HorizontalAlignment.Left,
+            };
+            ToolTipService.SetToolTip(area, "空白区域：按住鼠标可拖动画布");
+            Grid.SetRow(area, row);
+            Grid.SetColumn(area, 1);
+            TrackGrid.Children.Add(area);
+            AttachPan(area);
+        }
 
-            // 左键按住左右拖动 → 平移时间轴（用窗口坐标，滚动时坐标系不会漂移）
+        /// <summary>给空白区两块（头列 / 画布列）挂上直接拖动画布的抓手交互。</summary>
+        private void AttachPan(FrameworkElement layer)
+        {
             layer.PointerPressed += (_, e) =>
             {
-                if (!_panMode || _panning) return;
+                if (_panning) return;
                 if (!e.GetCurrentPoint(layer).Properties.IsLeftButtonPressed) return;
-                _panStartX = e.GetCurrentPoint(null).Position.X;
+                var window = e.GetCurrentPoint(null).Position;
+                _panStartX = window.X;
+                _panStartY = window.Y;
                 _panStartOffset = TrackScroll.HorizontalOffset;
+                _panStartOffsetY = TrackScroll.VerticalOffset;
                 _panPointerId = e.Pointer.PointerId;
                 _panning = true;
                 layer.CapturePointer(e.Pointer);
@@ -3223,40 +3277,300 @@ namespace Novel.Views
             layer.PointerMoved += (_, e) =>
             {
                 if (!_panning || e.Pointer.PointerId != _panPointerId) return;
-                var dx = e.GetCurrentPoint(null).Position.X - _panStartX;
-                var max = Math.Max(0, TrackScroll.ExtentWidth - TrackScroll.ViewportWidth);
-                // 只改水平偏移：垂直位置与缩放显式保持现值，避免 null 被当成 0
+                var window = e.GetCurrentPoint(null).Position;
+                var maxX = Math.Max(0, TrackScroll.ExtentWidth - TrackScroll.ViewportWidth);
+                var maxY = Math.Max(0, TrackScroll.ExtentHeight - TrackScroll.ViewportHeight);
                 TrackScroll.ChangeView(
-                    Math.Clamp(_panStartOffset - dx, 0, max),
-                    TrackScroll.VerticalOffset,
+                    Math.Clamp(_panStartOffset - (window.X - _panStartX), 0, maxX),
+                    Math.Clamp(_panStartOffsetY - (window.Y - _panStartY), 0, maxY),
                     TrackScroll.ZoomFactor,
                     disableAnimation: true);
                 e.Handled = true;
             };
-            void FinishPan(PointerRoutedEventArgs e)
+            void Finish(PointerRoutedEventArgs e)
             {
                 if (!_panning || e.Pointer.PointerId != _panPointerId) return;
                 _panning = false;
                 if (layer.PointerCaptures.Any(p => p.PointerId == e.Pointer.PointerId))
                     layer.ReleasePointerCapture(e.Pointer);
-            }
-            layer.PointerReleased += (_, e) => FinishPan(e);
-            layer.PointerCanceled += (_, e) => FinishPan(e);
-
-            // 抓手模式下仍保留场景带右键菜单（直接添加场景 / 从场景池添加）
-            layer.RightTapped += (_, e) =>
-            {
-                if (!_panMode) return;
-                var pos = e.GetPosition(layer);
-                if (pos.Y < RulerHeight || pos.Y >= RulerHeight + SceneLaneHeight) return;
-                var at = ClampTime((e.GetPosition(TrackGrid).X - HeaderWidth) / Pps);
-                ShowSceneLaneMenu(layer, pos, at);
                 e.Handled = true;
-            };
-
-            TrackGrid.Children.Add(layer);
-            _panLayer = layer;
+            }
+            layer.PointerReleased += (_, e) => Finish(e);
+            layer.PointerCanceled += (_, e) => Finish(e);
         }
+
+        // ———— 背景音乐调制控制台 ————
+
+        public sealed class BgmChoice
+        {
+            public required string Id { get; init; }
+            public required string Name { get; init; }
+        }
+
+        private Scene? CurrentBgmScene => BgmSceneCombo.SelectedItem as Scene;
+
+        /// <summary>曲目下拉（含「无 BGM」）+ 本章场景绑定 + 播放状态回传。</summary>
+        private void InitBgmConsole()
+        {
+            _bgmChoices.Add(new BgmChoice { Id = "", Name = "🚫 无 BGM" });
+            foreach (var t in BgmCatalog.Tracks)
+                _bgmChoices.Add(new BgmChoice { Id = t.Id, Name = $"{t.Emoji} {t.Name}" });
+            BgmTrackCombo.ItemsSource = _bgmChoices;
+            BgmSceneCombo.ItemsSource = ViewModel.ChapterScenes;
+            ViewModel.ChapterScenes.CollectionChanged += (_, _) => RefreshBgmConsoleScenes();
+            BgmService.Instance.Started += _ => RunOnBgmUi();
+            BgmService.Instance.Stopped += () => RunOnBgmUi();
+            BgmWavePlayed.Clip = _bgmWaveClip;
+            if (App.DispatcherQueue is { } dq)
+            {
+                _bgmWaveTimer = dq.CreateTimer();
+                _bgmWaveTimer.Interval = TimeSpan.FromMilliseconds(80);
+                _bgmWaveTimer.Tick += (_, _) => UpdateBgmWaveProgress();
+            }
+            RefreshBgmConsoleScenes();
+        }
+
+        private void RunOnBgmUi()
+        {
+            if (App.DispatcherQueue is { } dq) dq.TryEnqueue(UpdateBgmConsoleState);
+            else UpdateBgmConsoleState();
+        }
+
+        /// <summary>章节切换 / 场景增删后重选场景，尽量保留上一次选中的场景。</summary>
+        private void RefreshBgmConsoleScenes()
+        {
+            _bgmSyncing = true;
+            var keepId = (BgmSceneCombo.SelectedItem as Scene)?.Id;
+            var scenes = ViewModel.ChapterScenes;
+            Scene? selected = keepId.HasValue ? scenes.FirstOrDefault(s => s.Id == keepId.Value) : null;
+            BgmSceneCombo.SelectedItem = selected ?? scenes.FirstOrDefault();
+            _bgmSyncing = false;
+            SyncBgmConsoleFromScene();
+        }
+
+        /// <summary>把所选场景的 BGM 配置回填到控制台（回填期间屏蔽事件，避免写回自身）。</summary>
+        private void SyncBgmConsoleFromScene()
+        {
+            _bgmSyncing = true;
+            var scene = CurrentBgmScene;
+            var hasScene = scene is not null;
+            BgmSceneCombo.IsEnabled = hasScene;
+            BgmTrackCombo.IsEnabled = hasScene;
+            BgmPlayBtn.IsEnabled = hasScene;
+            BgmStopBtn.IsEnabled = hasScene;
+            BgmVolumeSlider.IsEnabled = hasScene;
+            BgmLoopBox.IsEnabled = hasScene;
+            BgmFadeBox.IsEnabled = hasScene;
+            BgmHintText.Visibility = hasScene ? Visibility.Collapsed : Visibility.Visible;
+            if (scene is not null)
+            {
+                BgmTrackCombo.SelectedItem = _bgmChoices.FirstOrDefault(c => c.Id == scene.BgmId);
+                BgmVolumeSlider.Value = Math.Clamp(scene.BgmVolume, 0, 1) * 100;
+                BgmVolumeText.Text = $"{(int)Math.Round(BgmVolumeSlider.Value)}%";
+                BgmLoopBox.IsChecked = scene.BgmLoop;
+                BgmFadeBox.IsChecked = scene.BgmFade;
+            }
+            else
+            {
+                BgmTrackCombo.SelectedItem = null;
+                BgmVolumeSlider.Value = 50;
+                BgmVolumeText.Text = "—";
+                BgmLoopBox.IsChecked = false;
+                BgmFadeBox.IsChecked = false;
+            }
+            _bgmSyncing = false;
+            RefreshBgmWave();
+            UpdateBgmConsoleState();
+        }
+
+        /// <summary>播放 / 停止后刷新按钮与状态文字。</summary>
+        private void UpdateBgmConsoleState()
+        {
+            var scene = CurrentBgmScene;
+            var playing = scene is not null
+                && BgmService.Instance.IsPlaying
+                && BgmService.Instance.CurrentName == scene.Name;
+            BgmPlayBtn.Content = playing ? "⏹ 停止试听" : "▶ 试听";
+            BgmStateText.Text = BgmService.Instance.IsPlaying
+                ? $"♪ 试听中 · {BgmService.Instance.CurrentName}"
+                : "♪ 未播放 · 配置同步到场景，语音导出时按场景铺 BGM";
+            if (playing) _bgmWaveTimer?.Start();
+            else
+            {
+                _bgmWaveTimer?.Stop();
+                UpdateBgmWaveProgress();
+            }
+        }
+
+        private void OnBgmSceneChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_bgmSyncing) return;
+            SyncBgmConsoleFromScene();
+        }
+
+        private void OnBgmTrackChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_bgmSyncing) return;
+            if (CurrentBgmScene is not { } scene || BgmTrackCombo.SelectedItem is not BgmChoice choice) return;
+            scene.BgmId = choice.Id;
+            ViewModel.SaveStatus = "未保存";
+            RefreshBgmWave();
+            RestartBgmPreviewIfPlaying();
+            BuildTrack(); // 场景带上的 BGM 胶囊同步新曲目 / 播放态
+        }
+
+        private void OnBgmVolumeChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            BgmVolumeText.Text = $"{(int)Math.Round(e.NewValue)}%";
+            if (_bgmSyncing) return;
+            if (CurrentBgmScene is not { } scene) return;
+            scene.BgmVolume = Math.Clamp(e.NewValue / 100, 0, 1);
+            ViewModel.SaveStatus = "未保存";
+            BgmService.Instance.SetVolume(scene.BgmVolume);
+        }
+
+        private void OnBgmOptionChanged(object sender, RoutedEventArgs e)
+        {
+            if (_bgmSyncing) return;
+            if (CurrentBgmScene is not { } scene) return;
+            scene.BgmLoop = BgmLoopBox.IsChecked == true;
+            scene.BgmFade = BgmFadeBox.IsChecked == true;
+            ViewModel.SaveStatus = "未保存";
+            BgmService.Instance.SetLoop(scene.BgmLoop);
+        }
+
+        private void OnBgmConsolePlay(object sender, RoutedEventArgs e)
+        {
+            if (CurrentBgmScene is not { } scene) return;
+            if (BgmService.Instance.IsPlaying && BgmService.Instance.CurrentName == scene.Name)
+            {
+                BgmService.Instance.Stop();
+                BuildTrack();
+                return;
+            }
+            if (BgmCatalog.Find(scene.BgmId) is not { } track)
+            {
+                BgmStateText.Text = "该场景未配置 BGM · 先在上方选择曲目";
+                return;
+            }
+            BgmService.Instance.Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop, scene.BgmFade);
+            BuildTrack();
+        }
+
+        private void OnBgmConsoleStop(object sender, RoutedEventArgs e)
+        {
+            BgmService.Instance.Stop();
+            BuildTrack();
+        }
+
+        /// <summary>正在试听当前场景时，改曲目后按新参数续播（不打断其他入口的试听）。</summary>
+        private void RestartBgmPreviewIfPlaying()
+        {
+            if (CurrentBgmScene is not { } scene) return;
+            if (!BgmService.Instance.IsPlaying || BgmService.Instance.CurrentName != scene.Name) return;
+            if (BgmCatalog.Find(scene.BgmId) is not { } track)
+            {
+                BgmService.Instance.Stop();
+                return;
+            }
+            BgmService.Instance.Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop, scene.BgmFade);
+        }
+
+        // ———— BGM 波形图 ————
+
+        /// <summary>重算当前曲目的波形包络并重绘；无曲目时显示占位提示。</summary>
+        private void RefreshBgmWave()
+        {
+            var track = BgmCatalog.Find(CurrentBgmScene?.BgmId);
+            BgmWaveHint.Visibility = track is null ? Visibility.Visible : Visibility.Collapsed;
+            _bgmWave = track is null ? Array.Empty<double>() : BgmService.RenderWaveform(track, WaveBuckets);
+            BgmTimeText.Text = track is null ? "" : $"0:00 / {BgmClock(BgmService.LoopSeconds(track))}";
+            DrawBgmWave();
+            UpdateBgmWaveProgress();
+        }
+
+        /// <summary>两层同样的柱形：底层为未播放色，上层高亮色靠 Clip 露出已播放部分。</summary>
+        private void DrawBgmWave()
+        {
+            BgmWaveCanvas.Children.Clear();
+            BgmWavePlayed.Children.Clear();
+            var w = BgmWaveCanvas.ActualWidth;
+            var h = BgmWaveCanvas.ActualHeight;
+            if (w <= 0 || h <= 0 || _bgmWave.Length == 0) return;
+
+            var slot = w / _bgmWave.Length;
+            var barW = Math.Max(1, slot * 0.62);
+            var mid = h / 2;
+            var idle = Res("WenshuStrokeStrongBrush");
+            var on = Res("WenshuAccentBrush");
+            for (var i = 0; i < _bgmWave.Length; i++)
+            {
+                var amp = Math.Max(0.05, _bgmWave[i]) * h * 0.42;
+                var x = i * slot + (slot - barW) / 2;
+                foreach (var (canvas, brush) in new[] { (BgmWaveCanvas, idle), (BgmWavePlayed, on) })
+                {
+                    var bar = new Rectangle
+                    {
+                        Width = barW,
+                        Height = amp * 2,
+                        RadiusX = 1,
+                        RadiusY = 1,
+                        Fill = brush,
+                    };
+                    Canvas.SetLeft(bar, x);
+                    Canvas.SetTop(bar, mid - amp);
+                    canvas.Children.Add(bar);
+                }
+            }
+        }
+
+        /// <summary>播放时按播放位置推进高亮段与播放头；未播放时归零。</summary>
+        private void UpdateBgmWaveProgress()
+        {
+            var svc = BgmService.Instance;
+            var scene = CurrentBgmScene;
+            var track = BgmCatalog.Find(scene?.BgmId);
+            var playing = scene is not null && svc.IsPlaying && svc.CurrentName == scene.Name;
+            var w = BgmWaveCanvas.ActualWidth;
+            var h = BgmWaveCanvas.ActualHeight;
+            var duration = track is null ? 0 : BgmService.LoopSeconds(track);
+            var position = playing && duration > 0 ? Math.Clamp(svc.Position.TotalSeconds, 0, duration) : 0;
+            var x = duration > 0 ? position / duration * w : 0;
+
+            _bgmWaveClip.Rect = new Windows.Foundation.Rect(0, 0, x, h);
+            BgmWaveHead.Height = h;
+            Canvas.SetLeft(BgmWaveHead, x);
+            BgmWaveHead.Visibility = playing && track is not null ? Visibility.Visible : Visibility.Collapsed;
+            BgmTimeText.Text = track is null ? "" : $"{BgmClock(position)} / {BgmClock(duration)}";
+        }
+
+        /// <summary>点击波形从对应位置试听；已在播放则直接定位。</summary>
+        private void OnBgmWaveTapped(object sender, TappedRoutedEventArgs e)
+        {
+            if (CurrentBgmScene is not { } scene) return;
+            if (BgmCatalog.Find(scene.BgmId) is not { } track) return;
+            var w = BgmWaveCanvas.ActualWidth;
+            if (w <= 0) return;
+            var ratio = Math.Clamp(e.GetPosition(BgmWaveCanvas).X / w, 0, 1);
+            var at = TimeSpan.FromSeconds(BgmService.LoopSeconds(track) * ratio);
+            var svc = BgmService.Instance;
+            if (!svc.IsPlaying || svc.CurrentName != scene.Name)
+            {
+                svc.Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop, scene.BgmFade);
+                BuildTrack();
+            }
+            svc.Seek(at);
+            UpdateBgmWaveProgress();
+        }
+
+        private void OnBgmWaveSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            DrawBgmWave();
+            UpdateBgmWaveProgress();
+        }
+
+        private static string BgmClock(double seconds) =>
+            TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"m\:ss");
 
         // ———— 覆盖层：场景分割线 + 播放头 ————
 
