@@ -229,7 +229,9 @@ namespace Novel.Views
 
         private void EnterMain()
         {
+            DiagLog.Log("LaunchPage.EnterMain begin");
             Frame.Navigate(typeof(MainPage));
+            DiagLog.Log("LaunchPage.EnterMain navigated");
             Frame.BackStack.Clear();
         }
     }

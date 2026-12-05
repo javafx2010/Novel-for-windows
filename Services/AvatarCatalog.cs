@@ -118,8 +118,14 @@ public static class AvatarCatalog
     public static bool MatchesGender(AvatarItem item, string? gender) =>
         string.IsNullOrWhiteSpace(gender) || item.Gender.Length == 0 || item.Gender == gender;
 
+    /// <summary>内置头像，或引用工程资源目录里外部图片的 asset: id。</summary>
     public static AvatarItem? Find(string? id) =>
-        string.IsNullOrWhiteSpace(id) ? null : Items.FirstOrDefault(a => a.Id == id);
+        string.IsNullOrWhiteSpace(id) ? null
+        : id.StartsWith(ProjectAssets.IdPrefix, StringComparison.Ordinal)
+            ? ProjectAssets.Find(id) is { } asset
+                ? new AvatarItem(id, ImageGroup, asset.Name, "", "")
+                : null
+            : Items.FirstOrDefault(a => a.Id == id);
 
     public static string GlyphOf(string? id) => Find(id)?.Glyph ?? "";
 
@@ -138,7 +144,16 @@ public static class AvatarCatalog
         if (id is null || !IsImageAvatar(id)) return null;
         var bmp = new BitmapImage();
         if (decodePixelWidth > 0) bmp.DecodePixelWidth = decodePixelWidth;
-        bmp.UriSource = new Uri($"ms-appx:///Assets/Avatars/{id}.jpg");
+        if (id.StartsWith(ProjectAssets.IdPrefix, StringComparison.Ordinal))
+        {
+            var path = ProjectAssets.AbsoluteOfId(id);
+            if (path is null || !File.Exists(path)) return null;   // 资源缺失：回退姓名首字
+            bmp.UriSource = new Uri(path);
+        }
+        else
+        {
+            bmp.UriSource = new Uri($"ms-appx:///Assets/Avatars/{id}.jpg");
+        }
         return bmp;
     }
 

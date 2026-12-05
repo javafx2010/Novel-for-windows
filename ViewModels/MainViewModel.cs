@@ -629,6 +629,10 @@ namespace Novel.ViewModels
 
         public void LoadProject(NovelProject project, string? filePath)
         {
+            // 先绑定工程资源目录：外部头像 / 音频引用要在装载人物与场景前可解析
+            ProjectAssets.Bind(filePath, project.Assets);
+            if (filePath is not null) ProjectAssets.EnsureDirectories(filePath);
+
             // 对话 / 旁白片段时长统一按「1 秒 3 个字」由台词折算（空台词与手动拉伸过的保留）
             TrackLayoutService.ApplySpeechDurations(project);
             // 折算后时长变化，跨泳道片段可能重叠；全章按时间顺序首尾排开，
@@ -762,6 +766,7 @@ namespace Novel.ViewModels
             Project.Notes = Notes.ToList();
             Project.TimelineEvents = TimelineEvents.ToList();
             Project.Scenes = Scenes.ToList();
+            Project.Assets = ProjectAssets.Assets.ToList();
             Project.TodayBase = TodayWords;
             Project.TodayDate = DateTime.Now.ToString("yyyy-MM-dd");
             return Project;
@@ -1003,8 +1008,19 @@ namespace Novel.ViewModels
                         "也可对照「工程文件格式规范」里的最小合法样例。");
                     return false;
                 }
-                LoadProject(project, ProjectService.LastOpenedPath);
+                var sourcePath = ProjectService.LastOpenedPath;
+                // 外部工程先复制进应用内部工程库：之后保存 / 资源 / 最近记录都指向库内副本，
+                // 不再就地改写用户目录里的原件；复制失败时回退为就地打开原件。
+                var libraryPath = string.IsNullOrWhiteSpace(sourcePath)
+                    ? null
+                    : await ProjectService.ImportToLibraryAsync(project, sourcePath);
+                LoadProject(project, libraryPath ?? sourcePath);
                 PersistPrefs();
+                if (libraryPath is not null
+                    && !string.Equals(libraryPath, sourcePath, StringComparison.OrdinalIgnoreCase))
+                    SaveStatus = "已导入工程库";
+                else if (libraryPath is null)
+                    SaveStatus = "已打开（复制到工程库失败）";
                 return true;
             }
             catch (Exception ex)
@@ -1061,6 +1077,7 @@ namespace Novel.ViewModels
                 {
                     CurrentFilePath = path;
                     OnPropertyChanged(nameof(CurrentFilePath));
+                    ProjectAssets.Relocate(path);   // 资源目录随工程另存为一起搬迁
                     SaveStatus = $"已保存 {DateTime.Now:HH:mm}";
                 }
                 PersistPrefs();
@@ -1139,6 +1156,7 @@ namespace Novel.ViewModels
                 if (CurrentFilePath.Length > 0)
                 {
                     await ProjectService.SaveToPathAsync(CollectProject(), CurrentFilePath);
+                    ProjectAssets.Relocate(CurrentFilePath);
                     SaveStatus = $"已保存 {DateTime.Now:HH:mm}";
                 }
                 else
@@ -1148,6 +1166,7 @@ namespace Novel.ViewModels
                     {
                         CurrentFilePath = path;
                         OnPropertyChanged(nameof(CurrentFilePath));
+                        ProjectAssets.Relocate(path);
                         SaveStatus = $"已保存 {DateTime.Now:HH:mm}";
                     }
                 }
@@ -1740,6 +1759,8 @@ namespace Novel.ViewModels
             character.ChapterIds = chapterDraft;
             RefreshPoolRefs();
             SaveStatus = "未保存";
+            // 人物音色变化会影响台词合成，自动在后台更新本章配音
+            UiShell.Track?.RefreshFromDesign();
         }
 
         // ———— 场景池命令 ————
@@ -1833,6 +1854,8 @@ namespace Novel.ViewModels
             RefreshPoolRefs();
             RefreshChapterSide();
             SaveStatus = "未保存";
+            // 场景背景音配置变化后自动刷新 BGM 波形并在后台更新本章配音
+            UiShell.Track?.RefreshFromDesign();
             return scene;
         }
 
@@ -1874,6 +1897,8 @@ namespace Novel.ViewModels
             {
                 RefreshPoolRefs();
                 SaveStatus = "未保存";
+                // 场景配乐 / 音量 / 循环等配置变化后自动在后台更新音频
+                UiShell.Track?.RefreshFromDesign();
             }
         }
 
@@ -1905,7 +1930,7 @@ namespace Novel.ViewModels
             var palette = BuildPalette(scene.Color, out var _);
 
             var bgmList = new List<object?> { null };
-            foreach (var t in BgmCatalog.Tracks) bgmList.Add(t);
+            foreach (var t in BgmCatalog.AllTracks) bgmList.Add(t);
             var bgm = new ComboBox
             {
                 Header = "BGM 预设",

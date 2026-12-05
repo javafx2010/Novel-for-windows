@@ -251,6 +251,7 @@ namespace Novel
         /// </summary>
         public App()
         {
+            UnhandledException += (_, e) => Services.DiagLog.Log($"UNHANDLED: {e.Message}\n{e.Exception?.StackTrace}");
             InitializeComponent();
         }
 

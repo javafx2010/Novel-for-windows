@@ -19,6 +19,9 @@ public sealed partial class DesignDrawer : UserControl
     private static readonly string[] Palette =
         { "#5B5BD6", "#2E9E6B", "#E8A33D", "#E5484D", "#B8578F", "#5A6B7D" };
 
+    /// <summary>BGM 卡片区里「载入外部音频」这张特殊卡片的标记。</summary>
+    private const string LoadCardId = "__load__";
+
     private static readonly (string Id, string Name, string Desc)[] VoicePresets =
     {
         ("", "默认", "系统默认 · 自动分配"),
@@ -37,6 +40,7 @@ public sealed partial class DesignDrawer : UserControl
     private string _voice = "";
     private string _bgmId = "";
     private string _previewBgmId = "";
+    private StackPanel? _bgmCardsSlot;   // 载入音频后原地重建 BGM 卡片
     private List<Guid> _chapterDraft = new();
     private List<Guid> _charDraft = new();
     private List<Guid> _eventDraft = new();
@@ -186,8 +190,10 @@ public sealed partial class DesignDrawer : UserControl
         AddTwoFields("time", "时间", s.Time, "深夜 · 23:47", "weather", "天气", s.Weather, "雨后");
         AddTwoFields("light", "光线 / 色调", s.Light, "冷色 / 街灯昏黄", "mood", "氛围标签", s.Mood, "孤寂、悬疑");
 
-        Host.Children.Add(Section(3, "BGM 背景音乐（内置合成音 · 无需外部文件）"));
-        Host.Children.Add(BuildBgmCards());
+        Host.Children.Add(Section(3, "BGM 背景音乐（内置曲库 / 工程音频）"));
+        _bgmCardsSlot = new StackPanel();
+        _bgmCardsSlot.Children.Add(BuildBgmCards());
+        Host.Children.Add(_bgmCardsSlot);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Margin = new Thickness(0, 8, 0, 0) };
         var volume = new Slider
         {
@@ -565,6 +571,37 @@ public sealed partial class DesignDrawer : UserControl
         SelectTab();
         tabs.Loaded += (_, _) => SelectTab();
         expander.Content = tabs;
+
+        var import = new Button
+        {
+            Content = "📥 载入图片（收入工程）",
+            FontSize = 11,
+            Padding = new Thickness(10, 4, 10, 4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        import.Click += async (_, _) =>
+        {
+            try
+            {
+                var asset = await ImportAssetAsync(ProjectAssets.KindAvatar, ".png", ".jpg", ".jpeg");
+                if (asset is null) return;
+                _avatar = ProjectAssets.IdPrefix + asset.Id;
+                UpdateAvatarPreview(current, _avatar);
+                expander.IsExpanded = false;
+                foreach (var other in avatarButtons)
+                {
+                    var selected = (string?)other.Tag == _avatar;
+                    other.BorderThickness = new Thickness(selected ? 2.5 : 1);
+                    other.BorderBrush = selected ? Brush("WenshuAccentBrush") : Brush("WenshuStrokeBrush");
+                }
+                UiShell.Vm.SaveStatus = "未保存";
+            }
+            catch (Exception ex)
+            {
+                await ShowMessageAsync("载入头像失败", ex.Message);
+            }
+        };
+        root.Children.Add(import);
         return root;
     }
 
@@ -662,8 +699,12 @@ public sealed partial class DesignDrawer : UserControl
 
     private UIElement BuildBgmCards()
     {
-        var options = new List<(string Id, string Emoji, string Name, string Desc)> { ("", "🚫", "无 BGM", "该场景不播放背景音乐") };
-        foreach (var track in BgmCatalog.Tracks)
+        var options = new List<(string Id, string Emoji, string Name, string Desc)>
+        {
+            ("", "🚫", "无 BGM", "该场景不播放背景音乐"),
+            (LoadCardId, "📥", "载入", "选择外部音频，收入工程文件"),
+        };
+        foreach (var track in BgmCatalog.AllTracks)
         {
             options.Add((track.Id, track.Emoji, track.Name, track.Desc));
         }
@@ -694,39 +735,47 @@ public sealed partial class DesignDrawer : UserControl
             info.Children.Add(new TextBlock { Text = option.Desc, FontSize = 9.5, Foreground = Brush("WenshuInkTertiaryBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
             Grid.SetColumn(info, 1);
             inner.Children.Add(info);
-            var play = new Button
+            if (option.Id != LoadCardId)
             {
-                Content = "▶",
-                FontSize = 10,
-                Width = 26,
-                MinWidth = 0,
-                MinHeight = 0,
-                Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(13),
-                Background = Brush("WenshuAccentSoftBrush"),
-                Foreground = Brush("WenshuAccentBrush"),
-                BorderThickness = new Thickness(0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            play.Click += (_, _) =>
-            {
-                if (option.Id.Length == 0) { BgmService.Instance.Stop(); return; }
-                if (_previewBgmId == option.Id && BgmService.Instance.IsPlaying)
+                var play = new Button
                 {
-                    BgmService.Instance.Stop();
-                    _previewBgmId = "";
+                    Content = "▶",
+                    FontSize = 10,
+                    Width = 26,
+                    MinWidth = 0,
+                    MinHeight = 0,
+                    Padding = new Thickness(0),
+                    CornerRadius = new CornerRadius(13),
+                    Background = Brush("WenshuAccentSoftBrush"),
+                    Foreground = Brush("WenshuAccentBrush"),
+                    BorderThickness = new Thickness(0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                play.Click += (_, _) =>
+                {
+                    if (option.Id.Length == 0) { BgmService.Instance.Stop(); return; }
+                    if (_previewBgmId == option.Id && BgmService.Instance.IsPlaying)
+                    {
+                        BgmService.Instance.Stop();
+                        _previewBgmId = "";
+                        return;
+                    }
+                    var track = BgmCatalog.Find(option.Id);
+                    if (track is null) return;
+                    BgmService.Instance.Play(track, "试听", 0.5, false);
+                    _previewBgmId = option.Id;
+                };
+                Grid.SetColumn(play, 2);
+                inner.Children.Add(play);
+            }
+            card.Child = inner;
+            card.Tapped += async (_, _) =>
+            {
+                if (option.Id == LoadCardId)
+                {
+                    await LoadAudioAsync();
                     return;
                 }
-                var track = BgmCatalog.Find(option.Id);
-                if (track is null) return;
-                BgmService.Instance.Play(track, "试听", 0.5, false);
-                _previewBgmId = option.Id;
-            };
-            Grid.SetColumn(play, 2);
-            inner.Children.Add(play);
-            card.Child = inner;
-            card.Tapped += (_, _) =>
-            {
                 _bgmId = option.Id;
                 foreach (var other in cards)
                 {
@@ -741,6 +790,65 @@ public sealed partial class DesignDrawer : UserControl
             grid.Children.Add(card);
         }
         return grid;
+    }
+
+    /// <summary>载入外部音频：复制进工程资源目录、登记清单，并选中新曲目。</summary>
+    private async Task LoadAudioAsync()
+    {
+        try
+        {
+            var asset = await ImportAssetAsync(ProjectAssets.KindAudio, ".mp3", ".wav");
+            if (asset is null) return;
+            _bgmId = ProjectAssets.IdPrefix + asset.Id;
+            RebuildBgmCards();
+            UiShell.Vm.SaveStatus = "未保存";
+        }
+        catch (Exception ex)
+        {
+            await ShowMessageAsync("载入音频失败", ex.Message);
+        }
+    }
+
+    private void RebuildBgmCards()
+    {
+        if (_bgmCardsSlot is null) return;
+        _bgmCardsSlot.Children.Clear();
+        _bgmCardsSlot.Children.Add(BuildBgmCards());
+    }
+
+    /// <summary>
+    /// 导入外部资源；工程尚未保存时先触发保存 —— 资源必须落在工程目录里，
+    /// 否则工程文件还没有可写入的位置。
+    /// </summary>
+    private static async Task<ProjectAsset?> ImportAssetAsync(string kind, params string[] extensions)
+    {
+        if (ProjectAssets.ProjectPath is null)
+        {
+            await UiShell.Vm.SaveProjectCommand.ExecuteAsync(null);
+            if (ProjectAssets.ProjectPath is null)
+            {
+                await ShowMessageAsync("需要先保存工程",
+                    "外部资源要收入工程目录，请先保存工程（Ctrl+S）后再载入。");
+                return null;
+            }
+        }
+        return await ProjectAssets.ImportAsync(kind, extensions);
+    }
+
+    private static async Task ShowMessageAsync(string title, string message)
+    {
+        await new ContentDialog
+        {
+            Title = title,
+            CloseButtonText = "关闭",
+            XamlRoot = App.Window.Content.XamlRoot,
+            Content = new TextBlock
+            {
+                Width = 360,
+                TextWrapping = TextWrapping.Wrap,
+                Text = message,
+            },
+        }.ShowAsync();
     }
 
     private UIElement BuildChapterChips() => BuildChips("关联章节（点选建立 / 取消关联，按分卷分组）",

@@ -82,7 +82,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
                 <Button Click="OnPoolTabClick" Style="{StaticResource MiniAccentBtn}" Tag="chars">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="角色池" />
+                        <TextBlock Text="角色" />
                         <TextBlock FontSize="11" Opacity="0.75">
                             <Run Text="{x:Bind ViewModel.Characters.Count, Mode=OneWay}" />
                         </TextBlock>
@@ -90,7 +90,7 @@
                 </Button>
                 <Button Click="OnPoolTabClick" Style="{StaticResource MiniAccentBtn}" Tag="events">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="事件池" />
+                        <TextBlock Text="事件" />
                         <TextBlock FontSize="11" Opacity="0.75">
                             <Run Text="{x:Bind ViewModel.TimelineEvents.Count, Mode=OneWay}" />
                         </TextBlock>
@@ -98,7 +98,7 @@
                 </Button>
                 <Button Click="OnPoolTabClick" Style="{StaticResource MiniAccentBtn}" Tag="scenes">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="场景池" />
+                        <TextBlock Text="场景" />
                         <TextBlock FontSize="11" Opacity="0.75">
                             <Run Text="{x:Bind ViewModel.Scenes.Count, Mode=OneWay}" />
                         </TextBlock>

@@ -226,15 +226,22 @@ namespace Novel.Views
         private double _panStartOffset;
         private double _panStartOffsetY;
 
-        // 背景音乐调制控制台
-        private bool _bgmSyncing;
-        private readonly List<BgmChoice> _bgmChoices = new();
+        // 本章配音控制台 / 双波形泳道
+        private Guid? _bgmSceneId;   // 当前同步的场景（单击场景带场景块设定）
+        private List<(string Text, string Voice)> _voicePlan = new();
 
-        // 波形图：峰值包络 / 已播放段裁剪 / 播放进度刷新
-        private const int WaveBuckets = 120;
+        // 波形图：高密度包络 / 已播放段裁剪 / 播放进度刷新
+        private const int WaveBuckets = 420;
         private double[] _bgmWave = Array.Empty<double>();
         private readonly RectangleGeometry _bgmWaveClip = new();
-        private DispatcherQueueTimer? _bgmWaveTimer;
+        private readonly RectangleGeometry _dialogueWaveClip = new();
+        private readonly Dictionary<TrackClip, string> _clipSpeaker = new();
+        private readonly Dictionary<TrackClip, (Canvas Layer, double Width, string Voice)> _clipMiniWaves = new();
+        private double _dialogueWaveDuration = 60;
+        private double _bgmWaveDuration = 60;
+
+        /// <summary>一根波形细柱：位置 / 宽度 / 归一化幅度 / 未播与已播画刷。</summary>
+        private sealed record WaveBar(double X, double Width, double Amp, Brush Idle, Brush Played);
 
         // 事件线索手动牵线：拖拽源标注、指针、起点与当前悬停的对话片段
         private TrackMark? _linkSource;
@@ -252,7 +259,9 @@ namespace Novel.Views
 
         public TrackPage()
         {
+            DiagLog.Log("TrackPage.ctor begin");
             InitializeComponent();
+            DiagLog.Log("TrackPage.ctor after InitializeComponent");
             NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Required;
             TrackScroll.SizeChanged += OnBoardSizeChanged;
             // 兜底拖放目标：若命中链路未落在某个单元格上，仍能由画布整体接收
@@ -261,11 +270,20 @@ namespace Novel.Views
             TrackGrid.DragOver += OnBoardDragOver;
             TrackGrid.Drop += OnBoardDrop;
             InitBgmConsole();
+            DiagLog.Log("TrackPage.ctor end");
         }
+
+        private DateTimeOffset _lastBoardRebuild = DateTimeOffset.MinValue;
 
         private void OnBoardSizeChanged(object sender, SizeChangedEventArgs e)
         {
+            DiagLog.Log($"OnBoardSizeChanged vp={TrackScroll.ViewportWidth:0}x{TrackScroll.ViewportHeight:0}");
             AdjustBoardHeight();
+            // 防振荡：横向滚动条出现 / 消失会让视口宽度在相邻帧抖动，
+            // AdjustBoardWidth 又会级联 BuildTrack 全量重建（长章节一次重建很重），250ms 内不重复
+            if (DateTimeOffset.UtcNow - _lastBoardRebuild < TimeSpan.FromMilliseconds(250)) return;
+            _lastBoardRebuild = DateTimeOffset.UtcNow;
+            DiagLog.Log("OnBoardSizeChanged -> AdjustBoardWidth");
             AdjustBoardWidth();
         }
 
@@ -301,6 +319,7 @@ namespace Novel.Views
         protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
         {
             base.OnNavigatedTo(e);
+            DiagLog.Log("TrackPage.OnNavigatedTo begin");
             RefreshChapter();
             TtsService.Instance.SegmentStarted += OnTrackSegmentStarted;
             TtsService.Instance.Stopped += OnTrackTtsStopped;
@@ -320,7 +339,6 @@ namespace Novel.Views
             BgmService.Instance.Stop();
             _playheadScrollTimer?.Stop();
             _chainFxTimer?.Stop();
-            _bgmWaveTimer?.Stop();
             _playheadDragging = false;
             ClearClipHighlight();
             ViewModel.PropertyChanged -= OnExportStateChanged;
@@ -406,12 +424,14 @@ namespace Novel.Views
             var locked = ViewModel.IsChapterExportLocked;
             TrackGrid.IsHitTestVisible = !locked;
             PlayBtn.IsEnabled = !locked;
+            VoicePlayBtn.IsEnabled = !locked;
         }
 
         /// <summary>切换章节后由外部调用（当前页缓存时不会重新导航）。</summary>
         public void RefreshChapter()
         {
             // 不同章节的轨道人物不同，锁定状态不可跨章节沿用
+            DiagLog.Log("RefreshChapter begin");
             ViewModel.ActiveLaneCharId = null;
             ViewModel.ActiveLaneName = "";
             var chapter = ViewModel.CurrentChapter;
@@ -496,6 +516,7 @@ namespace Novel.Views
             _clipLabels.Clear();
             _clipBadges.Clear();
             _clipBadgeGlyphs.Clear();
+            _clipMiniWaves.Clear();
             _eventClipTops.Clear();
             _overlay = null;
             _links = null;
@@ -526,6 +547,7 @@ namespace Novel.Views
                 return;
             }
             var track = Track;
+            DiagLog.Log($"BuildTrack begin \"{chapter.Title}\" lanes={track.Lanes.Count} clips={track.Lanes.Sum(l => l.Clips.Count)} seconds={track.TrackSeconds:0.#}");
             // 每次重建都按时间顺序跨泳道串行：任意两段对话不重叠，虚线链与配音顺序都取自这条链
             // 幂等；编辑入口已各自标记「未保存」，此处不改变保存状态
             TrackLayoutService.SerializeChapter(track);
@@ -549,6 +571,8 @@ namespace Novel.Views
             }
             _fixedRowsHeight = rows.Sum();
             var eventTrackHeight = EventTrackHeightFor(validEvents);
+            // 内容区底 = 标尺 + 场景带 + 人物泳道 + 事件轨道；其下整行是空白抓手区
+            var bodyHeight = _fixedRowsHeight + eventTrackHeight;
             // 事件轨道固定高度；其下独立一条弹性「空白抓手区」，两者明确分割
             TrackGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(eventTrackHeight) });
             TrackGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -578,6 +602,7 @@ namespace Novel.Views
             // 3 · 人物泳道
             foreach (var lane in track.Lanes)
             {
+                DiagLog.Log($"BuildTrack lane \"{lane.Name}\" clips={lane.Clips.Count}");
                 // 透明命中层铺满轨道头：ProtectedCursor 只能设在派生容器上，
                 // 用 CursorGrid 让整块轨道头悬停即显示手型，并承接拖拽排序
                 var host = new CursorGrid
@@ -609,6 +634,8 @@ namespace Novel.Views
             BuildEventLinks(validEvents, track.Lanes);
             // 对话链曲线（上层，播放时带流光特效；不拦截点击）
             BuildDialogueChain(rows.Count + 2);
+            ClipOverlayLayersToBody(bodyHeight);   // 空白抓手区不留任何线 / 命中层
+            DiagLog.Log("BuildTrack overlay/chain/links done");
 
             AdjustBoardHeight();
             ApplySelectionVisual();
@@ -616,8 +643,15 @@ namespace Novel.Views
             UpdatePlayButton();
             // 播放过程中若画布被重建，恢复特效计时器（片段开始事件会重新定位流光）
             if (TtsService.Instance.IsActive) StartChainFx();
+            // 轨道数据变化后重建人物对话波形（片段增删 / 台词编辑 / 拖动后保持同步）
+            RefreshDialogueWave();
+            DiagLog.Log("BuildTrack dialogue-wave done");
+            RefreshBgmWave();   // 场景标注起止变化后重绘时间轴上的 BGM 波形
+            DiagLog.Log("BuildTrack voice-prepare done");
+            PrepareChapterVoice();   // 台词 / 音色变化后后台重新预制本章配音
             // 人物泳道是「本章出场人物」的权威来源：增删 / 重排轨道后同步右栏卡片
             ViewModel.SyncChapterCharactersFromTrack();
+            DiagLog.Log("BuildTrack end");
         }
 
         private Border AddHeaderCell(
@@ -844,21 +878,19 @@ namespace Novel.Views
         private void PaintGridLines(Canvas layer, double height)
         {
             layer.Children.Clear();
-            var brush = Res("WenshuStrokeBrush");
+            if (height <= 0) return;
+            // 长章节画布可达数万像素（每 5 秒一条线就是数百条），逐条 Line 会产生数千个 UI 元素；
+            // 全部竖线合并进一个 Path，一条泳道的网格只剩 1 个元素
+            var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
             for (var s = 0; s <= BoardSeconds; s += 5)
+                AddBarFigure(geometry, s * Pps, 1, height / 2, height / 2);
+            layer.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
             {
-                layer.Children.Add(new Line
-                {
-                    X1 = s * Pps,
-                    X2 = s * Pps,
-                    Y1 = 0,
-                    Y2 = height,
-                    Stroke = brush,
-                    StrokeThickness = 1,
-                    Opacity = 0.65,
-                    IsHitTestVisible = false,
-                });
-            }
+                Data = geometry,
+                Fill = Res("WenshuStrokeBrush"),
+                Opacity = 0.65,
+                IsHitTestVisible = false,
+            });
         }
 
         // ———— 标尺 ————
@@ -882,36 +914,50 @@ namespace Novel.Views
             AddRightCell(row, canvas);
         }
 
-        /// <summary>标尺刻度与时间标签，画满整个画布列宽。</summary>
+        /// <summary>标尺刻度与时间标签，画满整个画布列宽。刻度竖线合并进 Path，只留时间标签为独立元素。</summary>
         private void PaintRuler()
         {
             if (_rulerCanvas is null) return;
             _rulerCanvas.Children.Clear();
+            var major = new PathGeometry { FillRule = FillRule.Nonzero };
+            var minor = new PathGeometry { FillRule = FillRule.Nonzero };
+            var labels = new List<(double X, string Text)>();
             for (var s = 0; s <= BoardSeconds; s += 5)
             {
-                var major = s % 10 == 0;
-                _rulerCanvas.Children.Add(new Line
+                var x = s * Pps;
+                if (s % 10 == 0)
                 {
-                    X1 = s * Pps,
-                    X2 = s * Pps,
-                    Y1 = major ? 0 : RulerHeight - 8,
-                    Y2 = RulerHeight,
-                    Stroke = major ? Res("WenshuStrokeStrongBrush") : Res("WenshuStrokeBrush"),
-                    StrokeThickness = 1,
-                    IsHitTestVisible = false,
-                });
-                if (major)
-                {
-                    var label = new TextBlock
-                    {
-                        Text = Clock(s),
-                        FontSize = 10,
-                        Foreground = Res("WenshuInkTertiaryBrush"),
-                    };
-                    Canvas.SetLeft(label, s * Pps + 4);
-                    Canvas.SetTop(label, 7);
-                    _rulerCanvas.Children.Add(label);
+                    AddBarFigure(major, x, 1, RulerHeight / 2, RulerHeight / 2);
+                    labels.Add((x + 4, Clock(s)));
                 }
+                else
+                {
+                    AddBarFigure(minor, x, 1, 4, RulerHeight - 4);
+                }
+            }
+            _rulerCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = major,
+                Fill = Res("WenshuStrokeStrongBrush"),
+                IsHitTestVisible = false,
+            });
+            _rulerCanvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = minor,
+                Fill = Res("WenshuStrokeBrush"),
+                IsHitTestVisible = false,
+            });
+            foreach (var (x, text) in labels)
+            {
+                var label = new TextBlock
+                {
+                    Text = text,
+                    FontSize = 10,
+                    Foreground = Res("WenshuInkTertiaryBrush"),
+                };
+                Canvas.SetLeft(label, x);
+                Canvas.SetTop(label, 7);
+                _rulerCanvas.Children.Add(label);
             }
         }
 
@@ -953,6 +999,8 @@ namespace Novel.Views
             if (_playhead is not null) Canvas.SetLeft(_playhead, x);
             if (_playheadMarker is not null) Canvas.SetLeft(_playheadMarker, x - 5);
             if (_playheadHit is not null) ((TranslateTransform)_playheadHit.RenderTransform).X = x - 7;
+            UpdateDialogueWaveProgress();   // 朗读 / 拖动播放头时同步人物对话波形
+            UpdateBgmWaveProgress();   // BGM 波形与对白共用同一个播放头
         }
 
         /// <summary>刷新插入点竖线的位置与可见性（独立于播放头，点击空白处才显示）。</summary>
@@ -1226,7 +1274,7 @@ namespace Novel.Views
                     PointerCursor = HandCursor,
                     Tag = TrackContentTag,
                 };
-                ToolTipService.SetToolTip(box, $"{scene.Name} · 拖动调整 · 右缘 ⇔ 拉长 · 双击编辑场景");
+                ToolTipService.SetToolTip(box, $"{scene.Name} · 单击同步 BGM 控制台 · 拖动调整 · 右缘 ⇔ 拉长 · 双击编辑场景");
 
                 var grid = new Grid();
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -1355,6 +1403,11 @@ namespace Novel.Views
                 }
                 grip.PointerReleased += (_, e) => FinishResize(e);
                 grip.PointerCanceled += (_, e) => FinishResize(e);
+                box.Tapped += (_, e) =>
+                {
+                    if (IsInsideButton(e.OriginalSource as DependencyObject)) return; // BGM 胶囊按钮自行处理
+                    SelectBgmScene(scene);
+                };
                 box.DoubleTapped += (_, _) => ViewModel.EditSceneCommand.Execute(scene);
                 // 右键菜单（原型 9.5）：直接添加 / 场景设计 / 关联 / BGM
                 box.RightTapped += (sender, e) =>
@@ -1971,6 +2024,16 @@ namespace Novel.Views
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 6, 0),
                 };
+            // 片段内的迷你语音波形：半透明白色纹理，位于文字底层、不拦截交互
+            if (hasText)
+            {
+                var miniWave = new Canvas { IsHitTestVisible = false, Opacity = 0.17 };
+                Grid.SetColumnSpan(miniWave, 6);
+                var voice = VoiceFor(lane, clip);
+                FillMiniWave(miniWave, clip.Text, voice, width, LaneHeight - 14);
+                _clipMiniWaves[clip] = (miniWave, width, voice);
+                grid.Children.Add(miniWave);
+            }
             Grid.SetColumn(av, 0);
             grid.Children.Add(av);
 
@@ -2250,6 +2313,7 @@ namespace Novel.Views
         {
             if (ViewModel.ActiveLaneCharId is null
                 && ViewModel.ActiveLaneName.Length == 0) return;
+            DiagLog.Log("RefreshChapter begin");
             ViewModel.ActiveLaneCharId = null;
             ViewModel.ActiveLaneName = "";
             ViewModel.TtsStatus = "已取消轨道聚焦";
@@ -2264,7 +2328,8 @@ namespace Novel.Views
             if (active is Guid id
                 && !_laneHeads.Keys.Any(l => !l.Unbound && l.CharId == id))
             {
-                ViewModel.ActiveLaneCharId = null;
+                DiagLog.Log("RefreshChapter begin");
+            ViewModel.ActiveLaneCharId = null;
                 ViewModel.ActiveLaneName = "";
                 active = null;
             }
@@ -3299,268 +3364,408 @@ namespace Novel.Views
             layer.PointerCanceled += (_, e) => Finish(e);
         }
 
-        // ———— 背景音乐调制控制台 ————
+        // ———— 本章配音控制台 / 双波形泳道 ————
 
-        public sealed class BgmChoice
-        {
-            public required string Id { get; init; }
-            public required string Name { get; init; }
-        }
+        /// <summary>当前同步的场景：由单击场景带上的场景块设定，默认取本章第一个场景。</summary>
+        private Scene? CurrentBgmScene => _bgmSceneId is { } id
+            ? ViewModel.Scenes.FirstOrDefault(s => s.Id == id)
+            : null;
 
-        private Scene? CurrentBgmScene => BgmSceneCombo.SelectedItem as Scene;
-
-        /// <summary>曲目下拉（含「无 BGM」）+ 本章场景绑定 + 播放状态回传。</summary>
+        /// <summary>控制台初始化：绑定波形裁剪、订阅后台预制进度、启动本章配音预制。</summary>
         private void InitBgmConsole()
         {
-            _bgmChoices.Add(new BgmChoice { Id = "", Name = "🚫 无 BGM" });
-            foreach (var t in BgmCatalog.Tracks)
-                _bgmChoices.Add(new BgmChoice { Id = t.Id, Name = $"{t.Emoji} {t.Name}" });
-            BgmTrackCombo.ItemsSource = _bgmChoices;
-            BgmSceneCombo.ItemsSource = ViewModel.ChapterScenes;
-            ViewModel.ChapterScenes.CollectionChanged += (_, _) => RefreshBgmConsoleScenes();
-            BgmService.Instance.Started += _ => RunOnBgmUi();
-            BgmService.Instance.Stopped += () => RunOnBgmUi();
             BgmWavePlayed.Clip = _bgmWaveClip;
-            if (App.DispatcherQueue is { } dq)
-            {
-                _bgmWaveTimer = dq.CreateTimer();
-                _bgmWaveTimer.Interval = TimeSpan.FromMilliseconds(80);
-                _bgmWaveTimer.Tick += (_, _) => UpdateBgmWaveProgress();
-            }
+            DialogueWavePlayed.Clip = _dialogueWaveClip;
+            ViewModel.ChapterScenes.CollectionChanged += (_, _) => RefreshBgmConsoleScenes();
+            ChapterVoiceService.Changed += OnChapterVoiceChanged;
+            VoiceVolumeSlider.Value = TtsService.Instance.Volume * 100;
+            VoiceVolumeText.Text = $"{VoiceVolumeSlider.Value:0}%";
             RefreshBgmConsoleScenes();
+            RefreshDialogueWave();
+            PrepareChapterVoice();
         }
 
-        private void RunOnBgmUi()
+        /// <summary>后台预制有进展：切回 UI 线程，用真实音频包络重绘对话波形并刷新状态。</summary>
+        private void OnChapterVoiceChanged()
         {
-            if (App.DispatcherQueue is { } dq) dq.TryEnqueue(UpdateBgmConsoleState);
-            else UpdateBgmConsoleState();
+            // 后台线程触发：一律切回 UI 线程，避免直接触碰控件
+            if (App.DispatcherQueue is { } dq) dq.TryEnqueue(ApplyChapterVoice);
         }
 
-        /// <summary>章节切换 / 场景增删后重选场景，尽量保留上一次选中的场景。</summary>
+        private DateTimeOffset _lastVoiceWaveRefresh = DateTimeOffset.MinValue;
+
+        private void ApplyChapterVoice()
+        {
+            UpdateVoiceState();
+            // 后台每完成一段都会回调：生成期间对整条波形重绘节流（大工程一次全量重建不便宜），完成时必然刷新
+            if (ChapterVoiceService.IsBuilding
+                && DateTimeOffset.UtcNow - _lastVoiceWaveRefresh < TimeSpan.FromMilliseconds(800))
+                return;
+            _lastVoiceWaveRefresh = DateTimeOffset.UtcNow;
+            DrawDialogueWave();
+            UpdateDialogueWaveProgress();
+            if (!ChapterVoiceService.IsBuilding) RedrawClipMiniWaves();
+        }
+
+        /// <summary>片段音色：旁白 / 未绑定走旁白音色，角色按人物分配（试听、预制、波形同源）。</summary>
+        private string VoiceFor(TrackLane lane, TrackClip clip)
+        {
+            if (clip.Type == "旁白" || lane.Unbound || lane.CharId == Guid.Empty)
+                return VoiceCatalog.NarratorVoice;
+            var character = ViewModel.Characters.FirstOrDefault(c => c.Id == lane.CharId);
+            return character is null ? VoiceCatalog.NarratorVoice : VoiceCatalog.ResolveVoice(character);
+        }
+
+        /// <summary>按对话链汇总本章台词与音色，交给后台预制服务。</summary>
+        private void PrepareChapterVoice()
+        {
+            _voicePlan = TrackLayoutService.OrderDialogues(Track)
+                .Where(n => !string.IsNullOrWhiteSpace(n.Clip.Text))
+                .Select(n => (n.Clip.Text, Voice: VoiceFor(n.Lane, n.Clip)))
+                .ToList();
+            ChapterVoiceService.Prepare(_voicePlan);
+            UpdateVoiceState();
+        }
+
+        private void UpdateVoiceState() => VoiceStateText.Text = ChapterVoiceService.Status;
+
+        private void OnVoiceVolumeChanged(object sender, RangeBaseValueChangedEventArgs e)
+        {
+            VoiceVolumeText.Text = $"{e.NewValue:0}%";
+            TtsService.Instance.Volume = Math.Clamp(e.NewValue / 100, 0, 1);
+        }
+
+        /// <summary>章节切换 / 场景增删后尽量保留当前同步的场景，失效时回退到本章场景。</summary>
         private void RefreshBgmConsoleScenes()
         {
-            _bgmSyncing = true;
-            var keepId = (BgmSceneCombo.SelectedItem as Scene)?.Id;
-            var scenes = ViewModel.ChapterScenes;
-            Scene? selected = keepId.HasValue ? scenes.FirstOrDefault(s => s.Id == keepId.Value) : null;
-            BgmSceneCombo.SelectedItem = selected ?? scenes.FirstOrDefault();
-            _bgmSyncing = false;
-            SyncBgmConsoleFromScene();
-        }
-
-        /// <summary>把所选场景的 BGM 配置回填到控制台（回填期间屏蔽事件，避免写回自身）。</summary>
-        private void SyncBgmConsoleFromScene()
-        {
-            _bgmSyncing = true;
-            var scene = CurrentBgmScene;
-            var hasScene = scene is not null;
-            BgmSceneCombo.IsEnabled = hasScene;
-            BgmTrackCombo.IsEnabled = hasScene;
-            BgmPlayBtn.IsEnabled = hasScene;
-            BgmStopBtn.IsEnabled = hasScene;
-            BgmVolumeSlider.IsEnabled = hasScene;
-            BgmLoopBox.IsEnabled = hasScene;
-            BgmFadeBox.IsEnabled = hasScene;
-            BgmHintText.Visibility = hasScene ? Visibility.Collapsed : Visibility.Visible;
-            if (scene is not null)
-            {
-                BgmTrackCombo.SelectedItem = _bgmChoices.FirstOrDefault(c => c.Id == scene.BgmId);
-                BgmVolumeSlider.Value = Math.Clamp(scene.BgmVolume, 0, 1) * 100;
-                BgmVolumeText.Text = $"{(int)Math.Round(BgmVolumeSlider.Value)}%";
-                BgmLoopBox.IsChecked = scene.BgmLoop;
-                BgmFadeBox.IsChecked = scene.BgmFade;
-            }
-            else
-            {
-                BgmTrackCombo.SelectedItem = null;
-                BgmVolumeSlider.Value = 50;
-                BgmVolumeText.Text = "—";
-                BgmLoopBox.IsChecked = false;
-                BgmFadeBox.IsChecked = false;
-            }
-            _bgmSyncing = false;
+            var marks = ViewModel.CurrentChapter?.Track?.Scenes;
+            var current = CurrentBgmScene;
+            var inChapter = current is not null
+                && (ViewModel.ChapterScenes.Any(s => s.Id == current.Id)
+                    || (marks?.Any(m => m.RefId == current.Id) ?? false));
+            if (!inChapter)
+                _bgmSceneId = ViewModel.ChapterScenes.FirstOrDefault()?.Id
+                    ?? marks?.FirstOrDefault()?.RefId;
             RefreshBgmWave();
-            UpdateBgmConsoleState();
         }
 
-        /// <summary>播放 / 停止后刷新按钮与状态文字。</summary>
-        private void UpdateBgmConsoleState()
+        /// <summary>单击场景带上的场景块：同步控制台并试听该场景 BGM。</summary>
+        private void SelectBgmScene(Scene scene)
         {
-            var scene = CurrentBgmScene;
-            var playing = scene is not null
-                && BgmService.Instance.IsPlaying
-                && BgmService.Instance.CurrentName == scene.Name;
-            BgmPlayBtn.Content = playing ? "⏹ 停止试听" : "▶ 试听";
-            BgmStateText.Text = BgmService.Instance.IsPlaying
-                ? $"♪ 试听中 · {BgmService.Instance.CurrentName}"
-                : "♪ 未播放 · 配置同步到场景，语音导出时按场景铺 BGM";
-            if (playing) _bgmWaveTimer?.Start();
-            else
-            {
-                _bgmWaveTimer?.Stop();
-                UpdateBgmWaveProgress();
-            }
-        }
-
-        private void OnBgmSceneChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_bgmSyncing) return;
-            SyncBgmConsoleFromScene();
-        }
-
-        private void OnBgmTrackChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (_bgmSyncing) return;
-            if (CurrentBgmScene is not { } scene || BgmTrackCombo.SelectedItem is not BgmChoice choice) return;
-            scene.BgmId = choice.Id;
-            ViewModel.SaveStatus = "未保存";
+            _bgmSceneId = scene.Id;
             RefreshBgmWave();
-            RestartBgmPreviewIfPlaying();
-            BuildTrack(); // 场景带上的 BGM 胶囊同步新曲目 / 播放态
+            // BGM 试听完全独立：单击场景块总是按当前场景配置试听，不受朗读播放影响
+            var svc = BgmService.Instance;
+            if (svc.IsPlaying && svc.CurrentName == scene.Name) return;
+            if (BgmCatalog.Find(scene.BgmId) is not { } track) { svc.Stop(); return; }
+            svc.Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop, scene.BgmFade);
+            // 不重建轨道：避免打断场景块的双击编辑 / 拖动
         }
 
-        private void OnBgmVolumeChanged(object sender, RangeBaseValueChangedEventArgs e)
-        {
-            BgmVolumeText.Text = $"{(int)Math.Round(e.NewValue)}%";
-            if (_bgmSyncing) return;
-            if (CurrentBgmScene is not { } scene) return;
-            scene.BgmVolume = Math.Clamp(e.NewValue / 100, 0, 1);
-            ViewModel.SaveStatus = "未保存";
-            BgmService.Instance.SetVolume(scene.BgmVolume);
-        }
+        // ———— BGM 波形图：按场景时间铺在章节时间轴上 ————
 
-        private void OnBgmOptionChanged(object sender, RoutedEventArgs e)
-        {
-            if (_bgmSyncing) return;
-            if (CurrentBgmScene is not { } scene) return;
-            scene.BgmLoop = BgmLoopBox.IsChecked == true;
-            scene.BgmFade = BgmFadeBox.IsChecked == true;
-            ViewModel.SaveStatus = "未保存";
-            BgmService.Instance.SetLoop(scene.BgmLoop);
-        }
-
-        private void OnBgmConsolePlay(object sender, RoutedEventArgs e)
-        {
-            if (CurrentBgmScene is not { } scene) return;
-            if (BgmService.Instance.IsPlaying && BgmService.Instance.CurrentName == scene.Name)
-            {
-                BgmService.Instance.Stop();
-                BuildTrack();
-                return;
-            }
-            if (BgmCatalog.Find(scene.BgmId) is not { } track)
-            {
-                BgmStateText.Text = "该场景未配置 BGM · 先在上方选择曲目";
-                return;
-            }
-            BgmService.Instance.Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop, scene.BgmFade);
-            BuildTrack();
-        }
-
-        private void OnBgmConsoleStop(object sender, RoutedEventArgs e)
-        {
-            BgmService.Instance.Stop();
-            BuildTrack();
-        }
-
-        /// <summary>正在试听当前场景时，改曲目后按新参数续播（不打断其他入口的试听）。</summary>
-        private void RestartBgmPreviewIfPlaying()
-        {
-            if (CurrentBgmScene is not { } scene) return;
-            if (!BgmService.Instance.IsPlaying || BgmService.Instance.CurrentName != scene.Name) return;
-            if (BgmCatalog.Find(scene.BgmId) is not { } track)
-            {
-                BgmService.Instance.Stop();
-                return;
-            }
-            BgmService.Instance.Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop, scene.BgmFade);
-        }
-
-        // ———— BGM 波形图 ————
-
-        /// <summary>重算当前曲目的波形包络并重绘；无曲目时显示占位提示。</summary>
+        /// <summary>
+        /// BGM 与人物对话共用 0..TrackSeconds 时间轴：只在场景标注 [Start, Start+Dur]
+        /// 区间内循环铺放该场景曲目的真实 PCM 包络，区间外留空，起止严格对齐场景设置。
+        /// </summary>
         private void RefreshBgmWave()
         {
-            var track = BgmCatalog.Find(CurrentBgmScene?.BgmId);
-            BgmWaveHint.Visibility = track is null ? Visibility.Visible : Visibility.Collapsed;
-            _bgmWave = track is null ? Array.Empty<double>() : BgmService.RenderWaveform(track, WaveBuckets);
-            BgmTimeText.Text = track is null ? "" : $"0:00 / {BgmClock(BgmService.LoopSeconds(track))}";
+            var duration = TrackSeconds;
+            _bgmWaveDuration = duration;
+            var wave = new double[WaveBuckets];
+
+            void Fill(Scene scene, BgmTrack track, double from, double to, double startSeconds)
+            {
+                var env = BgmService.RenderWaveform(track, 256);
+                var loop = BgmService.LoopSeconds(track);
+                if (env.Length == 0 || loop <= 0 || to <= from) return;
+                var gain = 0.35 + 0.65 * Math.Clamp(scene.BgmVolume, 0, 1);
+                for (var i = 0; i < wave.Length; i++)
+                {
+                    var t = (double)i / wave.Length;
+                    if (t < from || t >= to) continue;
+                    var phase = (t * duration - startSeconds) / loop;
+                    phase -= Math.Floor(phase);
+                    var idx = Math.Min(env.Length - 1, (int)(phase * env.Length));
+                    wave[i] = Math.Max(wave[i], env[idx] * gain);
+                }
+            }
+
+            var marks = Track.Scenes
+                .Where(m => ViewModel.Scenes.Any(s => s.Id == m.RefId))
+                .ToList();
+            var any = false;
+            foreach (var mark in marks)
+            {
+                var scene = ViewModel.Scenes.FirstOrDefault(s => s.Id == mark.RefId);
+                var track = BgmCatalog.Find(scene?.BgmId);
+                if (scene is null || track is null) continue;
+                Fill(scene, track,
+                    Math.Clamp(mark.Start / duration, 0, 1),
+                    Math.Clamp((mark.Start + mark.Dur) / duration, 0, 1),
+                    mark.Start);
+                any = true;
+            }
+            // 轨道上没有任何场景标注时沿用导出逻辑：本章第一个配乐场景整章铺底
+            if (marks.Count == 0)
+            {
+                var scene = ViewModel.ChapterScenes.FirstOrDefault(s => BgmCatalog.Find(s.BgmId) is not null);
+                if (scene is not null && BgmCatalog.Find(scene.BgmId) is { } bgm)
+                {
+                    Fill(scene, bgm, 0, 1, 0);
+                    any = true;
+                }
+            }
+
+            _bgmWave = wave;
+            BgmWaveHint.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
             DrawBgmWave();
             UpdateBgmWaveProgress();
         }
 
-        /// <summary>两层同样的柱形：底层为未播放色，上层高亮色靠 Clip 露出已播放部分。</summary>
-        private void DrawBgmWave()
+        /// <summary>往胶囊底层铺一段语音波形：后台预制完成前是淡占位，完成后为真实音频包络。</summary>
+        private static void FillMiniWave(Canvas layer, string text, string voice, double width, double height)
         {
-            BgmWaveCanvas.Children.Clear();
-            BgmWavePlayed.Children.Clear();
-            var w = BgmWaveCanvas.ActualWidth;
-            var h = BgmWaveCanvas.ActualHeight;
-            if (w <= 0 || h <= 0 || _bgmWave.Length == 0) return;
-
-            var slot = w / _bgmWave.Length;
-            var barW = Math.Max(1, slot * 0.62);
-            var mid = h / 2;
-            var idle = Res("WenshuStrokeStrongBrush");
-            var on = Res("WenshuAccentBrush");
-            for (var i = 0; i < _bgmWave.Length; i++)
+            layer.Children.Clear();
+            if (width <= 0 || height <= 0) return;
+            var env = ChapterVoiceService.Envelope(text, voice, Math.Clamp((int)(width / 3.2), 12, 64));
+            var slot = width / env.Length;
+            var barW = Math.Clamp(slot * 0.55, 0.8, 2.0);
+            var half = height / 2;
+            var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
+            for (var i = 0; i < env.Length; i++)
             {
-                var amp = Math.Max(0.05, _bgmWave[i]) * h * 0.42;
-                var x = i * slot + (slot - barW) / 2;
-                foreach (var (canvas, brush) in new[] { (BgmWaveCanvas, idle), (BgmWavePlayed, on) })
+                var amp = Math.Max(0.6, env[i] * half * 0.86);
+                AddBarFigure(geometry, i * slot + (slot - barW) / 2, barW, amp, half);
+            }
+            layer.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+            {
+                Data = geometry,
+                Fill = new SolidColorBrush(GColors.White),
+            });
+        }
+
+        /// <summary>一根上下镜像细柱的矩形轮廓（以 mid 为中线，整条泳道的柱合并进同一个 Path）。</summary>
+        private static void AddBarFigure(PathGeometry geometry, double x, double width, double amp, double mid)
+        {
+            var figure = new PathFigure
+            {
+                StartPoint = new Windows.Foundation.Point(x, mid - amp),
+                IsClosed = true,
+            };
+            figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x + width, mid - amp) });
+            figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x + width, mid + amp) });
+            figure.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(x, mid + amp) });
+            geometry.Figures.Add(figure);
+        }
+
+        /// <summary>后台预制全部完成后，把已画出的胶囊占位波形原地换成真实音频波形。</summary>
+        private void RedrawClipMiniWaves()
+        {
+            foreach (var (clip, entry) in _clipMiniWaves)
+                FillMiniWave(entry.Layer, clip.Text, entry.Voice, entry.Width, LaneHeight - 14);
+        }
+
+        /// <summary>
+        /// 上下镜像细柱按画刷分组合并成少量 Path。真实工程单章可达数百段台词，
+        /// 逐柱创建 Rectangle 会生成几万个 UI 元素直接把界面卡死；合并后整条泳道只有几个元素，
+        /// played 层仍靠 Clip 露出已播部分，渐隐渐变按各 Path 自身包围盒映射。
+        /// </summary>
+        private static void DrawWaveBars(Canvas idle, Canvas played, IReadOnlyList<WaveBar> bars, double height)
+        {
+            idle.Children.Clear();
+            played.Children.Clear();
+            if (height <= 0 || bars.Count == 0) return;
+            DrawWaveLayer(idle, bars, b => b.Idle, height);
+            DrawWaveLayer(played, bars, b => b.Played, height);
+        }
+
+        /// <summary>同一画刷的柱并入一个 PathGeometry，一个画刷一个 Path 元素。</summary>
+        private static void DrawWaveLayer(Canvas canvas, IReadOnlyList<WaveBar> bars, Func<WaveBar, Brush> pick, double height)
+        {
+            var mid = height / 2;
+            foreach (var group in bars.GroupBy(pick))
+            {
+                var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
+                foreach (var bar in group)
                 {
-                    var bar = new Rectangle
-                    {
-                        Width = barW,
-                        Height = amp * 2,
-                        RadiusX = 1,
-                        RadiusY = 1,
-                        Fill = brush,
-                    };
-                    Canvas.SetLeft(bar, x);
-                    Canvas.SetTop(bar, mid - amp);
-                    canvas.Children.Add(bar);
+                    var amp = Math.Max(0.8, bar.Amp * height * 0.44);
+                    AddBarFigure(geometry, bar.X, bar.Width, amp, mid);
                 }
+                canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geometry, Fill = group.Key });
             }
         }
 
-        /// <summary>播放时按播放位置推进高亮段与播放头；未播放时归零。</summary>
-        private void UpdateBgmWaveProgress()
+        /// <summary>中间实、上下透明的垂直渐变：让细柱呈丝带质感，而不是生硬的等高栅栏。</summary>
+        private static Brush FadeBrush(Color core, double opacity)
         {
-            var svc = BgmService.Instance;
-            var scene = CurrentBgmScene;
-            var track = BgmCatalog.Find(scene?.BgmId);
-            var playing = scene is not null && svc.IsPlaying && svc.CurrentName == scene.Name;
+            var alpha = (byte)Math.Clamp(opacity * 255, 0, 255);
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new Windows.Foundation.Point(0, 0),
+                EndPoint = new Windows.Foundation.Point(0, 1),
+            };
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0, core.R, core.G, core.B), Offset = 0 });
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(alpha, core.R, core.G, core.B), Offset = 0.5 });
+            brush.GradientStops.Add(new GradientStop { Color = Color.FromArgb(0, core.R, core.G, core.B), Offset = 1 });
+            return brush;
+        }
+
+        /// <summary>BGM 波形：高密度包络铺满整条泳道。</summary>
+        private void DrawBgmWave()
+        {
             var w = BgmWaveCanvas.ActualWidth;
             var h = BgmWaveCanvas.ActualHeight;
-            var duration = track is null ? 0 : BgmService.LoopSeconds(track);
-            var position = playing && duration > 0 ? Math.Clamp(svc.Position.TotalSeconds, 0, duration) : 0;
-            var x = duration > 0 ? position / duration * w : 0;
+            if (w <= 0 || h <= 0 || _bgmWave.Length == 0)
+            {
+                BgmWaveCanvas.Children.Clear();
+                BgmWavePlayed.Children.Clear();
+                return;
+            }
+            var slot = w / _bgmWave.Length;
+            var barW = Math.Clamp(slot * 0.66, 1.0, 2.6);
+            var idle = FadeBrush(((SolidColorBrush)Res("WenshuStrokeStrongBrush")).Color, 0.9);
+            var on = FadeBrush(AccentColor, 1.0);
+            var bars = new List<WaveBar>(_bgmWave.Length);
+            for (var i = 0; i < _bgmWave.Length; i++)
+                bars.Add(new WaveBar(i * slot + (slot - barW) / 2, barW, _bgmWave[i], idle, on));
+            DrawWaveBars(BgmWaveCanvas, BgmWavePlayed, bars, h);
+        }
 
+        // ———— 人物对话波形 ————
+
+        /// <summary>轨道数据变化后重建对话波形与播放进度。</summary>
+        private void RefreshDialogueWave()
+        {
+            DrawDialogueWave();
+            UpdateDialogueWaveProgress();
+        }
+
+        /// <summary>
+        /// 按对话链把每段台词铺到整章时间轴上：每段用角色色，顶部细带标出片段区间，
+        /// 波形由台词的确定性语音包络生成，播放头随朗读进度点亮已播部分。
+        /// </summary>
+        private void DrawDialogueWave()
+        {
+            DialogueWaveCanvas.Children.Clear();
+            DialogueWavePlayed.Children.Clear();
+            DialogueWaveBands.Children.Clear();
+            _clipSpeaker.Clear();
+            var w = DialogueWaveCanvas.ActualWidth;
+            var h = DialogueWaveCanvas.ActualHeight;
+            var duration = TrackSeconds;
+            _dialogueWaveDuration = duration;
+            if (w <= 0 || h <= 0 || duration <= 0) return;
+
+            var idleCache = new Dictionary<(Color Color, bool Ready), Brush>();
+            var onCache = new Dictionary<Color, Brush>();
+            var bars = new List<WaveBar>();
+            foreach (var node in TrackLayoutService.OrderDialogues(Track))
+            {
+                var clip = node.Clip;
+                if (string.IsNullOrWhiteSpace(clip.Text)) continue;
+                var lane = node.Lane;
+                var character = !lane.Unbound
+                    ? ViewModel.Characters.FirstOrDefault(c => c.Id == lane.CharId)
+                    : null;
+                _clipSpeaker[clip] = character?.Name
+                    ?? (clip.Type == "旁白" ? "旁白" : "未绑定人物");
+                var color = HexColor(!lane.Unbound && lane.Color.Length > 0 ? lane.Color : "#8A94A6");
+                var voice = VoiceFor(lane, clip);
+                var ready = ChapterVoiceService.IsReady(clip.Text, voice);
+                if (!idleCache.TryGetValue((color, ready), out var idle))
+                {
+                    idle = FadeBrush(color, ready ? 0.6 : 0.22);
+                    idleCache[(color, ready)] = idle;
+                }
+                if (!onCache.TryGetValue(color, out var on))
+                {
+                    on = FadeBrush(color, 1.0);
+                    onCache[color] = on;
+                }
+
+                var x0 = clip.Start / duration * w;
+                var x1 = Math.Min(w, (clip.Start + clip.Dur) / duration * w);
+                var span = x1 - x0;
+                if (span < 2) continue;
+                var env = ChapterVoiceService.Envelope(clip.Text, voice, Math.Clamp((int)(span / 2.2), 6, 80));
+                var slot = span / env.Length;
+                var barW = Math.Clamp(slot * 0.62, 1.0, 2.4);
+                for (var i = 0; i < env.Length; i++)
+                    bars.Add(new WaveBar(x0 + i * slot + (slot - barW) / 2, barW, env[i], idle, on));
+
+                var band = new Rectangle
+                {
+                    Width = Math.Max(2, span - 2),
+                    Height = 2.5,
+                    RadiusX = 1,
+                    RadiusY = 1,
+                    Fill = new SolidColorBrush(Color.FromArgb(130, color.R, color.G, color.B)),
+                };
+                Canvas.SetLeft(band, x0 + 1);
+                Canvas.SetTop(band, 3);
+                DialogueWaveBands.Children.Add(band);
+            }
+            DrawWaveBars(DialogueWaveCanvas, DialogueWavePlayed, bars, h);
+            DialogueWaveHint.Visibility = bars.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        /// <summary>朗读 / 拖动播放头时按时间比例推进对话波形的高亮与播放头。</summary>
+        private void UpdateDialogueWaveProgress()
+        {
+            var w = DialogueWaveCanvas.ActualWidth;
+            var h = DialogueWaveCanvas.ActualHeight;
+            var duration = _dialogueWaveDuration;
+            var tts = TtsService.Instance;
+            var playing = tts.IsActive;
+            var ratio = duration > 0 ? Math.Clamp(_playheadTime / duration, 0, 1) : 0;
+            var x = ratio * w;
+            _dialogueWaveClip.Rect = new Windows.Foundation.Rect(0, 0, x, h);
+            DialogueWaveHead.Height = h;
+            Canvas.SetLeft(DialogueWaveHead, x);
+            DialogueWaveHead.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
+            var speaker = playing && _chainActiveClip is not null
+                          && _clipSpeaker.TryGetValue(_chainActiveClip, out var name)
+                ? name + " · " : "";
+            var state = playing ? (tts.IsPaused ? "暂停" : "朗读中") : "未播放";
+            DialogueTimeText.Text = $"{speaker}{state} · {BgmClock(_playheadTime)} / {BgmClock(duration)}";
+        }
+
+        private void OnDialogueWaveSizeChanged(object sender, SizeChangedEventArgs e) => RefreshDialogueWave();
+
+        /// <summary>点击人物对话波形：从该时间点起按顺序朗读（与「从此处播放」一致）。</summary>
+        private void OnDialogueWaveTapped(object sender, TappedRoutedEventArgs e)
+        {
+            var w = DialogueWaveCanvas.ActualWidth;
+            if (w <= 0) return;
+            var ratio = Math.Clamp(e.GetPosition(DialogueWaveCanvas).X / w, 0, 1);
+            PlayTrackFrom(ratio * TrackSeconds);
+        }
+
+        /// <summary>BGM 与对白共用播放头：按章节时间轴比例推进，不再按 BGM 循环段独立计时。</summary>
+        private void UpdateBgmWaveProgress()
+        {
+            var w = BgmWaveCanvas.ActualWidth;
+            var h = BgmWaveCanvas.ActualHeight;
+            var duration = _bgmWaveDuration;
+            var ratio = duration > 0 ? Math.Clamp(_playheadTime / duration, 0, 1) : 0;
+            var x = ratio * w;
             _bgmWaveClip.Rect = new Windows.Foundation.Rect(0, 0, x, h);
             BgmWaveHead.Height = h;
             Canvas.SetLeft(BgmWaveHead, x);
-            BgmWaveHead.Visibility = playing && track is not null ? Visibility.Visible : Visibility.Collapsed;
-            BgmTimeText.Text = track is null ? "" : $"{BgmClock(position)} / {BgmClock(duration)}";
+            BgmWaveHead.Visibility = TtsService.Instance.IsActive ? Visibility.Visible : Visibility.Collapsed;
+            BgmTimeText.Text = $"{BgmClock(_playheadTime)} / {BgmClock(duration)}";
         }
 
-        /// <summary>点击波形从对应位置试听；已在播放则直接定位。</summary>
+        /// <summary>点击 BGM 波形：把播放头定位到该时间点（与对白波形同一时间轴）。</summary>
         private void OnBgmWaveTapped(object sender, TappedRoutedEventArgs e)
         {
-            if (CurrentBgmScene is not { } scene) return;
-            if (BgmCatalog.Find(scene.BgmId) is not { } track) return;
             var w = BgmWaveCanvas.ActualWidth;
             if (w <= 0) return;
             var ratio = Math.Clamp(e.GetPosition(BgmWaveCanvas).X / w, 0, 1);
-            var at = TimeSpan.FromSeconds(BgmService.LoopSeconds(track) * ratio);
-            var svc = BgmService.Instance;
-            if (!svc.IsPlaying || svc.CurrentName != scene.Name)
-            {
-                svc.Play(track, scene.Name, scene.BgmVolume, scene.BgmLoop, scene.BgmFade);
-                BuildTrack();
-            }
-            svc.Seek(at);
-            UpdateBgmWaveProgress();
+            _playheadTime = ratio * TrackSeconds;
+            _playheadUserMoved = true;
+            UpdatePlayhead();
         }
 
         private void OnBgmWaveSizeChanged(object sender, SizeChangedEventArgs e)
@@ -3571,6 +3776,23 @@ namespace Novel.Views
 
         private static string BgmClock(double seconds) =>
             TimeSpan.FromSeconds(Math.Max(0, seconds)).ToString(@"m\:ss");
+
+        /// <summary>
+        /// 下方空白抓手区保持完全干净：跨行覆盖层（场景虚线 / 单位分割线 / 播放头 / 插入线 /
+        /// 框选色带 / 对话链 / 事件牵线 / 播放头命中区）统一裁剪到内容区底部，
+        /// 线条与命中区域都不再进入专供拖动画布的空白区。
+        /// </summary>
+        private void ClipOverlayLayersToBody(double bodyHeight)
+        {
+            foreach (var layer in new UIElement?[] { _overlay, _links, _linkDraft, _dialogueChain, _playheadHit })
+            {
+                if (layer is null) continue;
+                layer.Clip = new RectangleGeometry
+                {
+                    Rect = new Windows.Foundation.Rect(0, 0, BoardTrackWidth, bodyHeight),
+                };
+            }
+        }
 
         // ———— 覆盖层：场景分割线 + 播放头 ————
 
@@ -4258,12 +4480,7 @@ namespace Novel.Views
                          .Where(n => n.Clip.Start + n.Clip.Dur > fromSeconds - 0.001
                                      && !string.IsNullOrWhiteSpace(n.Clip.Text)))
             {
-                var character = ViewModel.Characters.FirstOrDefault(c => c.Id == node.Lane.CharId);
-                var laneVoice = node.Lane.Unbound || node.Lane.CharId == Guid.Empty
-                    ? VoiceCatalog.NarratorVoice
-                    : VoiceCatalog.ResolveVoice(character);
-                var voice = node.Clip.Type == "旁白" ? VoiceCatalog.NarratorVoice : laneVoice;
-                clips.Add((node.Clip, voice));
+                clips.Add((node.Clip, VoiceFor(node.Lane, node.Clip)));
             }
             if (clips.Count == 0)
             {
@@ -4339,9 +4556,11 @@ namespace Novel.Views
 
         private void UpdatePlayButton()
         {
-            PlayBtn.Content = !TtsService.Instance.IsActive
+            var text = !TtsService.Instance.IsActive
                 ? "▶ 播放"
                 : TtsService.Instance.IsPaused ? "▶ 继续" : "⏸ 暂停";
+            PlayBtn.Content = text;
+            VoicePlayBtn.Content = text;
         }
 
         private void OnTtsProgress(int index, int total, bool paused)
@@ -4423,6 +4642,8 @@ namespace Novel.Views
                     StopChainFx();
                 }
                 UpdatePlayButton();
+                UpdateDialogueWaveProgress();   // 停止后收掉对话波形播放态
+                UpdateBgmWaveProgress();
             });
         }
 

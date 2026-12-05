@@ -42,6 +42,11 @@ namespace Novel.Services
 
         private static readonly string WorkDir = Path.Combine(Path.GetTempPath(), "MoJiangTTS");
 
+        /// <summary>后台预制好的音频：文本 + 音色 + 语速 → MP3 路径；播放时优先复用，不再联网合成。</summary>
+        private static readonly Dictionary<string, string> _fileCache = new();
+
+        private double _volume = 1.0;
+
         private MediaPlayer? _player;
         private Timer? _progressTimer;
         private TtsSegment? _playingSegment;
@@ -59,6 +64,37 @@ namespace Novel.Services
         public bool IsPaused => _paused;
         public int CurrentIndex => _index;
         public int Total => _total;
+
+        /// <summary>朗读音量（0–1）；由本章配音控制台调节。</summary>
+        public double Volume
+        {
+            get => _volume;
+            set
+            {
+                _volume = Math.Clamp(value, 0, 1);
+                if (_player is not null) _player.Volume = _volume;
+            }
+        }
+
+        /// <summary>预制音频的稳定键：文本 + 音色 + 当前语速档位。</summary>
+        public static string CacheKey(string text, string voice)
+        {
+            var raw = $"{text}\u0001{voice}\u0001{Instance.Rate:0.##}";
+            return Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..16];
+        }
+
+        /// <summary>登记后台预制好的音频，之后的朗读直接复用。</summary>
+        public static void RegisterCachedAudio(string text, string voice, string path)
+        {
+            lock (_fileCache) _fileCache[CacheKey(text, voice)] = path;
+        }
+
+        /// <summary>重新生成配音时清空播放侧缓存引用。</summary>
+        public static void ClearAudioCache()
+        {
+            lock (_fileCache) _fileCache.Clear();
+        }
 
         /// <summary>把纯文本切分为朗读片段（按句末标点 / 换行；超长句再按逗号切），限制在 [start,end) 范围内。</summary>
         public static List<TtsSegment> MakeSegments(string text, int start, int end)
@@ -200,7 +236,11 @@ namespace Novel.Services
         private void EnsurePlayer()
         {
             if (_player is not null) return;
-            _player = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.Speech };
+            _player = new MediaPlayer
+            {
+                AudioCategory = MediaPlayerAudioCategory.Speech,
+                Volume = _volume,
+            };
             _player.MediaOpened += OnMediaOpened;
             _player.MediaEnded += OnMediaEnded;
             _player.MediaFailed += OnMediaFailed;
@@ -290,9 +330,24 @@ namespace Novel.Services
         private async Task<bool> SynthSegmentAsync(int index, CancellationToken ct)
         {
             if (index >= _total || _readyFiles.ContainsKey(index)) return true;
+            var segment = _segments[index];
+            var key = CacheKey(segment.Text, segment.Voice);
+
+            // 后台预制好的音频直接复用，不等到播放时才联网合成
+            lock (_fileCache)
+                if (_fileCache.TryGetValue(key, out var prepared) && File.Exists(prepared))
+                {
+                    _readyFiles[index] = prepared;
+                    return true;
+                }
+
             var audioFile = Path.Combine(WorkDir, $"seg_{Guid.NewGuid():N}.mp3");
-            var ok = await SynthToFileAsync(_segments[index].Text, _segments[index].Voice, audioFile, ct);
-            if (ok) _readyFiles[index] = audioFile;
+            var ok = await SynthToFileAsync(segment.Text, segment.Voice, audioFile, ct);
+            if (ok)
+            {
+                _readyFiles[index] = audioFile;
+                RegisterCachedAudio(segment.Text, segment.Voice, audioFile);
+            }
             return ok;
         }
 

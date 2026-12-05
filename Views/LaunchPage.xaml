@@ -155,7 +155,7 @@
                         Click="OnOpenClick"
                         CornerRadius="2"
                         Padding="14,16"
-                        ToolTipService.ToolTip="浏览 .mojiang 工程文件">
+                        ToolTipService.ToolTip="选择 .mojiang 工程文件，导入应用内部工程库">
                         <StackPanel Spacing="5">
                             <TextBlock FontSize="20" Text="📂" />
                             <TextBlock
@@ -167,7 +167,7 @@
                                 FontSize="11.5"
                                 Foreground="{ThemeResource WenshuInkSecondaryBrush}"
                                 TextWrapping="Wrap"
-                                Text="浏览文件夹中的墨匠工程文件（兼容旧版 .json）" />
+                                Text="导入墨匠工程文件（兼容旧版 .json）；工程与资源目录会复制进应用工程库，原件不再被改写" />
                         </StackPanel>
                     </Button>
 

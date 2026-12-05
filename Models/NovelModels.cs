@@ -446,6 +446,22 @@ namespace Novel.Models
         public List<TrackMark> Scenes { get; set; } = new();
     }
 
+    /// <summary>
+    /// 工程内的外部资源（头像图片 / 音频）：文件位于工程资源目录，
+    /// 这里只登记相对路径，工程整体搬迁后引用仍然有效。
+    /// </summary>
+    public class ProjectAsset
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
+        /// <summary>avatar / audio。</summary>
+        public string Kind { get; set; } = "";
+        /// <summary>显示名（一般为原始文件名去扩展名）。</summary>
+        public string Name { get; set; } = "";
+        /// <summary>相对工程资源目录的路径，统一用 / 分隔，如 audio/ab12cd.mp3。</summary>
+        public string Path { get; set; } = "";
+        public string Extension { get; set; } = "";
+    }
+
     /// <summary>整部小说的项目数据（序列化为墨匠工程文件保存）。</summary>
     public class NovelProject
     {
@@ -453,7 +469,7 @@ namespace Novel.Models
         public string Format { get; set; } = "mojiang-project";
 
         /// <summary>工程文件格式版本；结构变更时递增，读取端按版本做向后兼容。</summary>
-        public int FormatVersion { get; set; } = 1;
+        public int FormatVersion { get; set; } = 2;
 
         public string Title { get; set; } = "未命名小说";
         public string Author { get; set; } = "";
@@ -466,6 +482,9 @@ namespace Novel.Models
         public List<Note> Notes { get; set; } = new();
         public List<TimelineEvent> TimelineEvents { get; set; } = new();
         public List<Scene> Scenes { get; set; } = new();
+
+        /// <summary>导入到工程资源目录的头像 / 音频清单（详见 docs/工程文件格式规范.md）。</summary>
+        public List<ProjectAsset> Assets { get; set; } = new();
 
         /// <summary>每日写作目标（字）。</summary>
         public int DailyGoal { get; set; } = 2000;

@@ -17,13 +17,16 @@ namespace Novel
 
         public MainPage()
         {
+            DiagLog.Log("MainPage ctor begin");
             InitializeComponent();
 
             // 固定浅色工作区，与标题栏按钮及整体 VS Light 风格保持一致
             RootGrid.RequestedTheme = ElementTheme.Light;
 
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            DiagLog.Log("MainPage ctor: navigate TrackPage begin");
             ViewFrame.Navigate(typeof(Views.TrackPage));
+            DiagLog.Log("MainPage ctor: TrackPage created");
 
             // 注册窗口级浮层入口：ViewModel / 各视图通过 UiShell 打开设计抽屉与关系浮窗
             UiShell.Main = this;

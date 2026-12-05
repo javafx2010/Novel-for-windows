@@ -20,6 +20,11 @@ namespace Novel.Services
 
         /// <summary>单个节拍时长（秒）。</summary>
         public double Beat { get; init; } = 0.6;
+
+        /// <summary>工程资源目录里的外部音频相对路径；非空时不再合成，直接播放该文件。</summary>
+        public string FilePath { get; init; } = "";
+
+        public bool IsExternal => FilePath.Length > 0;
     }
 
     /// <summary>BGM 预设目录（与原型 9 首氛围乐对齐）。</summary>
@@ -83,8 +88,15 @@ namespace Novel.Services
             },
         };
 
+        /// <summary>内置曲目，或以 asset: 引用的工程外部音频。</summary>
         public static BgmTrack? Find(string? id) =>
-            Tracks.FirstOrDefault(t => t.Id == id);
+            string.IsNullOrEmpty(id) ? null
+            : id.StartsWith(ProjectAssets.IdPrefix, StringComparison.Ordinal)
+                ? ProjectAssets.FindAudio(id)
+                : Tracks.FirstOrDefault(t => t.Id == id);
+
+        /// <summary>内置曲目 + 当前工程导入的音频（设计抽屉卡片 / 控制台下拉共用）。</summary>
+        public static IEnumerable<BgmTrack> AllTracks => Tracks.Concat(ProjectAssets.AudioTracks);
     }
 
     /// <summary>
@@ -138,9 +150,21 @@ namespace Novel.Services
             Stop();
             try
             {
-                Directory.CreateDirectory(WorkDir);
-                var file = Path.Combine(WorkDir, $"bgm_{track.Id}.wav");
-                SynthToFile(track, file);
+                string file;
+                if (track.IsExternal)
+                {
+                    // 工程音频：直接播放资源目录里的文件，不再合成 WAV
+                    file = ProjectAssets.Resolve(track.FilePath)
+                           ?? throw new FileNotFoundException("工程尚未保存，无法定位音频", track.FilePath);
+                    if (!File.Exists(file))
+                        throw new FileNotFoundException("工程音频文件缺失", file);
+                }
+                else
+                {
+                    Directory.CreateDirectory(WorkDir);
+                    file = Path.Combine(WorkDir, $"bgm_{track.Id}.wav");
+                    SynthToFile(track, file);
+                }
                 if (_player is null)
                 {
                     _player = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.Media };
@@ -161,7 +185,7 @@ namespace Novel.Services
                 _pendingSeek = null;
                 IsPlaying = false;
                 CurrentName = "";
-                Started?.Invoke("BGM 合成失败");
+                Started?.Invoke("BGM 播放失败（合成或工程音频缺失）");
             }
         }
 
@@ -178,6 +202,20 @@ namespace Novel.Services
             if (IsPlaying) Stopped?.Invoke();
             IsPlaying = false;
             CurrentName = "";
+        }
+
+        /// <summary>朗读暂停时同步暂停 BGM，保留播放位置。</summary>
+        public void Pause()
+        {
+            if (!IsPlaying || _player is null) return;
+            try { _player.Pause(); } catch { }
+        }
+
+        /// <summary>朗读继续时恢复 BGM。</summary>
+        public void Resume()
+        {
+            if (!IsPlaying || _player is null) return;
+            try { _player.Play(); } catch { }
         }
 
         /// <summary>当前播放位置（供波形图进度显示）。</summary>
@@ -265,36 +303,61 @@ namespace Novel.Services
         /// <summary>BGM 与语音导出共用的采样率。</summary>
         public const int SampleRate = 44100;
 
-        /// <summary>循环段总时长（秒）：与 RenderPcm 的「和弦数 × 4 拍」结构一致。</summary>
-        public static double LoopSeconds(BgmTrack track) => track.Beat * track.Chords.Length * 4;
+        /// <summary>循环段总时长（秒）：内置曲目按和弦 × 4 拍，工程音频按解码后的实际长度。</summary>
+        public static double LoopSeconds(BgmTrack track) => track.IsExternal
+            ? Math.Max(0.1, RenderPcm(track).Length / (double)SampleRate)
+            : track.Beat * track.Chords.Length * 4;
 
-        /// <summary>按桶统计循环段的峰值包络（0–1），供控制台波形图绘制。</summary>
-        public static double[] RenderWaveform(BgmTrack track, int buckets = 120)
+        private static readonly Dictionary<string, short[]> _externalPcm = new();
+
+        /// <summary>切换工程 / 导入音频后清空外部音频解码缓存。</summary>
+        public static void InvalidateExternalCache()
         {
-            var pcm = RenderPcm(track);
-            var wave = new double[buckets];
-            var peak = 0.0;
-            for (var b = 0; b < buckets; b++)
-            {
-                var from = b * pcm.Length / buckets;
-                var to = (b + 1) * pcm.Length / buckets;
-                var max = 0;
-                for (var i = from; i < to; i++) max = Math.Max(max, Math.Abs((int)pcm[i]));
-                wave[b] = max / 32768.0;
-                peak = Math.Max(peak, wave[b]);
-            }
-            // 归一化并抬升弱拍，使不同曲目的包络形状都能看清
-            if (peak > 0.001)
-                for (var b = 0; b < buckets; b++)
-                    wave[b] = Math.Pow(wave[b] / peak, 0.75);
-            return wave;
+            lock (_externalPcm) _externalPcm.Clear();
         }
 
+        /// <summary>把工程音频解码为 44.1kHz / mono / 16bit PCM（波形与语音导出混音共用）。</summary>
+        private static short[] DecodeExternal(BgmTrack track)
+        {
+            lock (_externalPcm)
+                if (_externalPcm.TryGetValue(track.FilePath, out var cached)) return cached;
+
+            var path = ProjectAssets.Resolve(track.FilePath);
+            if (path is null || !File.Exists(path)) return Array.Empty<short>();
+
+            var samples = new List<float>();
+            using (var reader = new NAudio.Wave.AudioFileReader(path))
+            {
+                NAudio.Wave.ISampleProvider provider = reader;
+                if (provider.WaveFormat.Channels == 2)
+                    provider = new NAudio.Wave.SampleProviders.StereoToMonoSampleProvider(provider);
+                if (provider.WaveFormat.SampleRate != SampleRate)
+                    provider = new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(provider, SampleRate);
+                var buffer = new float[8192];
+                int read;
+                while ((read = provider.Read(buffer, 0, buffer.Length)) > 0)
+                    for (var i = 0; i < read; i++) samples.Add(buffer[i]);
+            }
+            var pcm = new short[samples.Count];
+            for (var i = 0; i < pcm.Length; i++)
+                pcm[i] = (short)Math.Clamp(samples[i] * 32767f, short.MinValue, short.MaxValue);
+
+            lock (_externalPcm) _externalPcm[track.FilePath] = pcm;
+            return pcm;
+        }
+
+        /// <summary>循环段的波形包络（0–1），供控制台波形图绘制；buckets 由调用方按像素密度给定。</summary>
+        public static double[] RenderWaveform(BgmTrack track, int buckets = 120) =>
+            WaveformService.Envelope(RenderPcm(track), buckets);
+
         /// <summary>
-        /// 合成一段 16 拍循环 PCM（44.1kHz / mono / 16bit）：
-        /// 播放时写入 WAV，语音导出时直接按场景时间轴叠加混音。
+        /// 内置曲目合成一段 16 拍循环 PCM（44.1kHz / mono / 16bit）；
+        /// 工程外部音频则解码原文件。两者都供播放写 WAV / 语音导出按场景混音。
         /// </summary>
-        public static short[] RenderPcm(BgmTrack track)
+        public static short[] RenderPcm(BgmTrack track) =>
+            track.IsExternal ? DecodeExternal(track) : RenderSynthPcm(track);
+
+        private static short[] RenderSynthPcm(BgmTrack track)
         {
             var beatSamples = (int)(SampleRate * track.Beat);
             var steps = track.Chords.Length * 4;
