@@ -59,33 +59,46 @@ namespace Novel.Services
                 throw new InvalidOperationException("所选范围内没有可配音的内容（台词或正文均为空）");
 
             var tts = TtsService.Instance;
-            await tts.WarmupAsync();
+            // 后台已预制的配音直接解码复用，只有缺失的段才临时联网合成
+            var cachedFiles = speeches
+                .Select(s => ChapterVoiceService.CachedFile(s.Text, s.Voice))
+                .ToArray();
+            var reuseCount = cachedFiles.Count(f => f is not null);
+            var needSynth = reuseCount < speeches.Count;
+            if (needSynth) await tts.WarmupAsync();
             var workDir = Path.Combine(Path.GetTempPath(), "MoJiangAudioExport", Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(workDir);
+            if (needSynth) Directory.CreateDirectory(workDir);
 
             var speechPcms = new float[speeches.Count][];
             var done = 0;
             try
             {
-                progress?.Report(new Progress(0, speeches.Count, "正在准备配音…"));
+                progress?.Report(new Progress(0, speeches.Count,
+                    needSynth ? "正在准备配音…" : "正在整理已预制的配音…"));
                 using var gate = new SemaphoreSlim(3);
                 var tasks = Enumerable.Range(0, speeches.Count).Select(async i =>
                 {
                     await gate.WaitAsync(ct);
                     try
                     {
-                        var mp3 = Path.Combine(workDir, $"speech_{i:D5}.mp3");
-                        var ok = await tts.SynthToFileAsync(speeches[i].Text, speeches[i].Voice, mp3, ct);
-                        if (!ok)
-                            throw new InvalidOperationException(
-                                $"第 {i + 1} 段语音合成失败（请检查 edge-tts 与网络连接）");
+                        var prepared = cachedFiles[i];
+                        var mp3 = prepared ?? Path.Combine(workDir, $"speech_{i:D5}.mp3");
+                        if (prepared is null)
+                        {
+                            var ok = await tts.SynthToFileAsync(speeches[i].Text, speeches[i].Voice, mp3, ct);
+                            if (!ok)
+                                throw new InvalidOperationException(
+                                    $"第 {i + 1} 段语音合成失败（请检查 edge-tts 与网络连接）");
+                        }
                         speechPcms[i] = await Task.Run(() => DecodeMp3(mp3), ct);
-                        try { File.Delete(mp3); } catch { }
+                        if (prepared is null) { try { File.Delete(mp3); } catch { } }
                     }
                     finally
                     {
                         var d = Interlocked.Increment(ref done);
-                        progress?.Report(new Progress(d, speeches.Count, $"正在配音 {d}/{speeches.Count}"));
+                        progress?.Report(new Progress(d, speeches.Count,
+                            needSynth ? $"正在配音 {d}/{speeches.Count}"
+                                      : $"正在整理预制配音 {d}/{speeches.Count}"));
                         gate.Release();
                     }
                 });
@@ -101,7 +114,8 @@ namespace Novel.Services
                 var bgmCount = plans.Sum(p => p.Bgms.Count);
                 var seconds = mix.Length / (double)SampleRate;
                 return $"已导出 {chapters.Count} 章 · {speeches.Count} 段配音 · {bgmCount} 段场景 BGM · " +
-                       $"时长 {TimeSpan.FromSeconds(seconds):mm\\:ss}";
+                       $"时长 {TimeSpan.FromSeconds(seconds):mm\\:ss}" +
+                       (reuseCount > 0 ? $" · 复用 {reuseCount} 段预制配音" : "");
             }
             finally
             {
@@ -138,8 +152,9 @@ namespace Novel.Services
                     var laneVoice = lane.Unbound || lane.CharId == Guid.Empty
                         ? VoiceCatalog.NarratorVoice
                         : VoiceCatalog.ResolveVoice(character);
-                    var text = (node.Clip.Text ?? "").Trim();
-                    if (text.Length == 0) continue;
+                    // 文本与后台预制保持完全同源（不 Trim），否则缓存键对不上会误判成未预制
+                    var text = node.Clip.Text ?? "";
+                    if (string.IsNullOrWhiteSpace(text)) continue;
                     var voice = node.Clip.Type == "旁白" ? VoiceCatalog.NarratorVoice : laneVoice;
                     speeches.Add(new Speech(text, voice, node.Clip.Start));
                 }

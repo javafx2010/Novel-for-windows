@@ -121,7 +121,7 @@ namespace Novel.ViewModels
 
         /// <summary>按钮提示：有状态时显示详细进度 / 结果，否则显示导出说明。</summary>
         public string AudioExportButtonTip => !ShowAudioExportStateOnThisChapter
-            ? "按当前章节的轨道配音并混入场景 BGM，导出为 WAV 文件"
+            ? "复用已预制的本章配音并混入场景 BGM，导出为 WAV（仅未预制的段才临时合成）"
             : string.IsNullOrWhiteSpace(AudioExportStatus) ? "点击查看语音导出进度与结果" : AudioExportStatus;
 
         /// <summary>进度框底部动作按钮：导出中可取消，结束可再导出。</summary>

@@ -4429,6 +4429,29 @@ namespace Novel.Views
 
         // ———— 朗读全轨（播放 / 暂停 / 继续 三态） ————
 
+        /// <summary>
+        /// 底部「本章配音」播放按钮：只控制下面已生成好的配音播放（播放 / 暂停 / 继续）。
+        /// 从整章开头按对话链顺序播放预制音频，不从红线起播、不带轨道朗读特效、不触发实时合成。
+        /// </summary>
+        private void OnVoicePlayClick(object sender, RoutedEventArgs e)
+        {
+            var tts = TtsService.Instance;
+            if (tts.IsActive)
+            {
+                tts.PauseOrResume();
+                UpdatePlayButton();
+                return;
+            }
+            if (!_voicePlan.Any(p => ChapterVoiceService.IsReady(p.Text, p.Voice)))
+            {
+                ViewModel.TtsStatus = ChapterVoiceService.IsBuilding
+                    ? "配音仍在后台生成，生成完成后即可播放"
+                    : "本章暂无已生成的配音";
+                return;
+            }
+            PlayTrackFrom(0, preparedOnly: true);
+        }
+
         private void OnPlayTrackTts(object sender, RoutedEventArgs e)
         {
             // 播放中再次点击 = 暂停 / 继续
@@ -4462,8 +4485,11 @@ namespace Novel.Views
             return hasSpeechAfter ? from : 0;
         }
 
-        /// <summary>从指定时间起按顺序朗读全轨（主播放按钮 / 「继续」/ 右键「从此处播放」复用）。</summary>
-        public void PlayTrackFrom(double fromSeconds)
+        /// <summary>
+        /// 从指定时间起按顺序朗读全轨（主播放按钮 / 「继续」/ 右键「从此处播放」复用）。
+        /// preparedOnly = true 时只播放后台已生成好的配音、不带轨道朗读特效（底部配音控制台用）。
+        /// </summary>
+        public void PlayTrackFrom(double fromSeconds, bool preparedOnly = false)
         {
             // 「从此处播放」立即定位，之后播放头随朗读进度连续滑动
             fromSeconds = Math.Clamp(fromSeconds, 0, TrackSeconds);
@@ -4480,13 +4506,18 @@ namespace Novel.Views
                          .Where(n => n.Clip.Start + n.Clip.Dur > fromSeconds - 0.001
                                      && !string.IsNullOrWhiteSpace(n.Clip.Text)))
             {
-                clips.Add((node.Clip, VoiceFor(node.Lane, node.Clip)));
+                var voice = VoiceFor(node.Lane, node.Clip);
+                // 配音控制台只播放已预制的音频，未就绪的段跳过，不触发实时联网合成
+                if (preparedOnly && !ChapterVoiceService.IsReady(node.Clip.Text, voice)) continue;
+                clips.Add((node.Clip, voice));
             }
             if (clips.Count == 0)
             {
-                ViewModel.TtsStatus = fromSeconds <= 0
-                    ? "轨道上没有可朗读的台词 · 双击片段填写或插入对话"
-                    : "此处之后没有可朗读的台词";
+                ViewModel.TtsStatus = preparedOnly
+                    ? "本章暂无已生成的配音 · 后台生成完成后即可播放"
+                    : fromSeconds <= 0
+                        ? "轨道上没有可朗读的台词 · 双击片段填写或插入对话"
+                        : "此处之后没有可朗读的台词";
                 return;
             }
             var segments = clips
@@ -4503,7 +4534,7 @@ namespace Novel.Views
             // Play 内部会先 Stop 一次；重播时这次 Stop 会派发 Stopped，若照常处理会把
             // 刚启动的流光特效关掉，因此仅在当前已有朗读在跑时抑制这一次 Stop 的特效复位
             _suppressNextStopFx = TtsService.Instance.IsActive;
-            StartChainFx();
+            if (!preparedOnly) StartChainFx();   // 成品配音播放不牵动轨道画布的对话链流光
             TtsService.Instance.Play(segments);
             UpdatePlayButton();
         }

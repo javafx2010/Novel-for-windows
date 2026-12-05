@@ -141,6 +141,18 @@ public static class ChapterVoiceService
         lock (_lock) return _envelopes.ContainsKey(TtsService.CacheKey(text, voice));
     }
 
+    /// <summary>
+    /// 已预制好的配音音频文件；不存在或不完整返回 null。
+    /// 播放 / 语音导出直接解码复用，不为这些段重新启动 edge-tts 合成。
+    /// </summary>
+    public static string? CachedFile(string text, string voice)
+    {
+        var file = Path.Combine(CacheDir, TtsService.CacheKey(text, voice) + ".mp3");
+        if (!File.Exists(file)) return null;
+        try { return new FileInfo(file).Length >= 100 ? file : null; }
+        catch { return null; }
+    }
+
     private static async Task EnsureAsync(string text, string voice, CancellationToken ct)
     {
         var key = TtsService.CacheKey(text, voice);

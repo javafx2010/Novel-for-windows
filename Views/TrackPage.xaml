@@ -143,10 +143,10 @@
                     <Button
                         Grid.Column="4"
                         x:Name="VoicePlayBtn"
-                        Click="OnPlayTrackTts"
+                        Click="OnVoicePlayClick"
                         Content="▶ 播放"
                         Style="{StaticResource TrackToolBtn}"
-                        ToolTipService.ToolTip="播放 / 暂停 / 继续本章对话语音（不影响背景音乐）" />
+                        ToolTipService.ToolTip="播放 / 暂停 / 继续已生成好的本章配音（从头播放，不触发实时合成）" />
                     <TextBlock
                         Grid.Column="5"
                         x:Name="VoiceStateText"
