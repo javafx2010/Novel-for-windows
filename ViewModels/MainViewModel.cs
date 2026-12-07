@@ -622,6 +622,7 @@ namespace Novel.ViewModels
             "timeline" => "故事时间线",
             "search" => "全文检索",
             "relations" => "人物关系",
+            "voice" => "本章配音",
             _ => "轨道设计",
         };
 

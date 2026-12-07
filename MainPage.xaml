@@ -412,6 +412,12 @@
                                 <TextBlock VerticalAlignment="Center" Text="资源" />
                             </StackPanel>
                         </Button>
+                        <Button Click="OnTabClick" CornerRadius="0" Style="{StaticResource WenshuToolbarQuiet}" Tag="voice">
+                            <StackPanel Height="32" Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="14" Glyph="&#xE720;" />
+                                <TextBlock VerticalAlignment="Center" Text="配音" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
 

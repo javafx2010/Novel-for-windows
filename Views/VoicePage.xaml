@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Page
+    x:Class="Novel.Views.VoicePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Background="{ThemeResource WenshuPageBrush}"
+    NavigationCacheMode="Required">
+
+    <Page.Resources>
+        <!-- 与轨道页工具按钮一致的带描边小按钮 -->
+        <Style x:Key="TrackToolBtn" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+            <Setter Property="Background" Value="{ThemeResource WenshuCardBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource WenshuStrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="9,4" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{ThemeResource WenshuInkSecondaryBrush}" />
+            <Setter Property="FontFamily" Value="{StaticResource WenshuUiFont}" />
+        </Style>
+    </Page.Resources>
+
+    <!-- 本章配音：从轨道设计页底部迁出的独立页签。
+         台词音频在后台预制并按真实 PCM 绘制波形；BGM 波形按场景标注的起止时间
+         铺在同一条章节时间轴上，与对白同步；播放时两条泳道的播放头一起跟着走。 -->
+    <Border
+        Margin="16,12,16,14"
+        Padding="12,10"
+        Background="{ThemeResource WenshuCardBrush}"
+        BorderBrush="{ThemeResource WenshuStrokeBrush}"
+        BorderThickness="1"
+        CornerRadius="2">
+        <Grid RowSpacing="10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- 工具行：预制状态 / 音量调节 / 播放控制 / 语音导出 -->
+            <Grid Grid.Row="0" ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    Grid.Column="0"
+                    Text="🎙 本章配音"
+                    FontSize="11"
+                    FontFamily="{StaticResource WenshuUiFont}"
+                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                    VerticalAlignment="Center" />
+                <TextBlock
+                    Grid.Column="1"
+                    Text="音量"
+                    FontSize="11"
+                    FontFamily="{StaticResource WenshuUiFont}"
+                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                    VerticalAlignment="Center" />
+                <Slider
+                    Grid.Column="2"
+                    x:Name="VoiceVolumeSlider"
+                    Width="110"
+                    MinWidth="80"
+                    Minimum="0"
+                    Maximum="100"
+                    StepFrequency="1"
+                    VerticalAlignment="Center"
+                    ValueChanged="OnVoiceVolumeChanged" />
+                <TextBlock
+                    Grid.Column="3"
+                    x:Name="VoiceVolumeText"
+                    Width="34"
+                    Text="100%"
+                    FontSize="11"
+                    FontFamily="{StaticResource WenshuUiFont}"
+                    Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                    VerticalAlignment="Center" />
+                <Button
+                    Grid.Column="4"
+                    x:Name="VoicePlayBtn"
+                    Click="OnVoicePlayClick"
+                    Content="▶ 播放"
+                    Style="{StaticResource TrackToolBtn}"
+                    ToolTipService.ToolTip="播放 / 暂停 / 继续已生成好的本章配音（不触发实时合成）；点波形可从该时间点起播" />
+                <TextBlock
+                    Grid.Column="5"
+                    x:Name="VoiceStateText"
+                    Text="本章暂无台词"
+                    FontSize="11"
+                    FontFamily="{StaticResource WenshuUiFont}"
+                    Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    TextTrimming="CharacterEllipsis" />
+                <Button
+                    Grid.Column="6"
+                    x:Name="AudioExportBtn"
+                    Click="OnAudioExportBtnClick"
+                    Content="{x:Bind ViewModel.AudioExportButtonText, Mode=OneWay}"
+                    Foreground="{ThemeResource WenshuAccentBrush}"
+                    Style="{StaticResource TrackToolBtn}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.AudioExportButtonTip, Mode=OneWay}" />
+            </Grid>
+
+            <!-- 波形区：上「人物对话」/ 下「背景音乐」双泳道，共用章节时间轴 -->
+            <Grid Grid.Row="1" RowSpacing="8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border
+                    Grid.Row="1"
+                    x:Name="BgmWaveBox"
+                    Background="{ThemeResource WenshuPaneBrush}"
+                    BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Tapped="OnBgmWaveTapped">
+                    <Grid>
+                        <Rectangle
+                            Height="1"
+                            Fill="{ThemeResource WenshuStrokeBrush}"
+                            Opacity="0.45"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False" />
+                        <Canvas
+                            x:Name="BgmWaveCanvas"
+                            IsHitTestVisible="False"
+                            SizeChanged="OnBgmWaveSizeChanged" />
+                        <Canvas x:Name="BgmWavePlayed" IsHitTestVisible="False" />
+                        <Canvas x:Name="BgmWaveHeadLayer" IsHitTestVisible="False">
+                            <Rectangle
+                                x:Name="BgmWaveHead"
+                                Width="1.6"
+                                Fill="{ThemeResource WenshuAccentBrush}"
+                                Visibility="Collapsed" />
+                        </Canvas>
+                        <TextBlock
+                            Text="♪  背景音乐"
+                            FontSize="9.5"
+                            FontFamily="{StaticResource WenshuUiFont}"
+                            Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="8,3,0,0"
+                            IsHitTestVisible="False" />
+                        <TextBlock
+                            x:Name="BgmWaveHint"
+                            Text="本章暂无场景 BGM · 在轨道设计的场景带添加场景，并在设计抽屉里为其指定曲目"
+                            FontSize="11"
+                            FontFamily="{StaticResource WenshuUiFont}"
+                            Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False"
+                            Visibility="Collapsed" />
+                        <TextBlock
+                            x:Name="BgmTimeText"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,8,3"
+                            FontSize="10.5"
+                            FontFamily="{StaticResource WenshuUiFont}"
+                            Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                            IsHitTestVisible="False" />
+                    </Grid>
+                </Border>
+
+                <Border
+                    Grid.Row="0"
+                    x:Name="DialogueWaveBox"
+                    Background="{ThemeResource WenshuPaneBrush}"
+                    BorderBrush="{ThemeResource WenshuStrokeBrush}"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Tapped="OnDialogueWaveTapped">
+                    <Grid>
+                        <Rectangle
+                            Height="1"
+                            Fill="{ThemeResource WenshuStrokeBrush}"
+                            Opacity="0.45"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False" />
+                        <Canvas
+                            x:Name="DialogueWaveCanvas"
+                            IsHitTestVisible="False"
+                            SizeChanged="OnDialogueWaveSizeChanged" />
+                        <Canvas x:Name="DialogueWavePlayed" IsHitTestVisible="False" />
+                        <Canvas x:Name="DialogueWaveBands" IsHitTestVisible="False" />
+                        <Canvas x:Name="DialogueWaveHeadLayer" IsHitTestVisible="False">
+                            <Rectangle
+                                x:Name="DialogueWaveHead"
+                                Width="1.6"
+                                Fill="{ThemeResource WenshuAccentBrush}"
+                                Visibility="Collapsed" />
+                        </Canvas>
+                        <TextBlock
+                            Text="🎙  人物对话"
+                            FontSize="9.5"
+                            FontFamily="{StaticResource WenshuUiFont}"
+                            Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Top"
+                            Margin="8,3,0,0"
+                            IsHitTestVisible="False" />
+                        <TextBlock
+                            x:Name="DialogueWaveHint"
+                            Text="本章暂无台词 · 在轨道设计里双击片段填写对话；后台生成完成后按真实音频绘制，点击波形从该处起播"
+                            FontSize="11"
+                            FontFamily="{StaticResource WenshuUiFont}"
+                            Foreground="{ThemeResource WenshuInkTertiaryBrush}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False" />
+                        <TextBlock
+                            x:Name="DialogueTimeText"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,8,3"
+                            FontSize="10.5"
+                            FontFamily="{StaticResource WenshuUiFont}"
+                            Foreground="{ThemeResource WenshuInkSecondaryBrush}"
+                            IsHitTestVisible="False" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+</Page>

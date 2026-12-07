@@ -138,9 +138,12 @@ namespace Novel
         private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
             if (e.PropertyName == nameof(MainViewModel.CurrentViewKey)) NavigateToView(ViewModel.CurrentViewKey);
-            // 轨道页被缓存，切换章节时需要主动重建画布
+            // 视图被缓存，切换章节时需要主动重建当前页内容
             if (e.PropertyName == nameof(MainViewModel.CurrentChapter))
+            {
                 (ViewFrame.Content as Views.TrackPage)?.RefreshChapter();
+                (ViewFrame.Content as Views.VoicePage)?.RefreshChapter();
+            }
             if (e.PropertyName == nameof(MainViewModel.ActiveLaneCharId)
                 || e.PropertyName == nameof(MainViewModel.ActiveLaneName))
                 ApplyCharPoolFilter();
@@ -156,6 +159,7 @@ namespace Novel
                 "search" => typeof(Views.SearchPage),
                 "relations" => typeof(Views.RelationsPage),
                 "pool" => typeof(Views.PoolPage),
+                "voice" => typeof(Views.VoicePage),
                 _ => typeof(Views.TrackPage),
             };
             if (ViewFrame.Content?.GetType() != pageType) ViewFrame.Navigate(pageType);
